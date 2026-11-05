@@ -189,6 +189,345 @@ void MainComponent::toggleEqEdit() {
 		juce::AccessibilityHandler::AnnouncementPriority::high);
 	repaint();
 }
+void MainComponent::scrubbingLeft() {
+	double currentPos = transportSource.getCurrentPosition();
+	double newPos = currentPos - 5.0;
+
+	if (newPos < 0.0)
+	{
+		transportSource.setPosition(0.0);
+		gamepad.doubleTick();
+	}
+	else
+	{
+		transportSource.setPosition(newPos);
+		gamepad.tick();
+	}
+}
+void MainComponent::scrubbingRight() {
+	double currentPos = transportSource.getCurrentPosition();
+	double newPos = currentPos + 5.0;
+	double length = transportSource.getLengthInSeconds();
+
+	if (length > 0.0 && newPos >= length)
+	{
+		transportSource.setPosition(length);
+		gamepad.doubleTick();
+	}
+	else
+	{
+		transportSource.setPosition(newPos);
+		gamepad.tick();
+	}
+}
+void MainComponent::scrubToDigit(int digit)
+{
+	if (digit < 0 || digit > 9)
+		return;
+
+	double length = transportSource.getLengthInSeconds();
+
+	transportSource.setPosition((digit / 10.0) * length);
+	repaint();
+}
+
+void MainComponent::scrubBy(double seconds)
+{
+	double length = transportSource.getLengthInSeconds();
+	double currentPos = transportSource.getCurrentPosition();
+
+	double newPos = juce::jlimit(0.0, length, currentPos + seconds);
+
+	transportSource.setPosition(newPos);
+	repaint();
+}
+
+void MainComponent::jumpToStart()
+{
+	transportSource.setPosition(0.0);
+	repaint();
+}
+
+void MainComponent::jumpToEnd()
+{
+	double length = transportSource.getLengthInSeconds();
+
+	transportSource.setPosition(length);
+
+	juce::AccessibilityHandler::postAnnouncement(
+		"Moved to end, " + formatTime(length),
+		juce::AccessibilityHandler::AnnouncementPriority::high
+	);
+
+	repaint();
+}
+void MainComponent::undoAction()
+{
+	performUndo();
+}
+
+void MainComponent::redoAction()
+{
+	performRedo();
+}
+
+void MainComponent::importAudioFile()
+{
+	importFile();
+}
+
+void MainComponent::exportAudioFile()
+{
+	exportModifiedFile();
+}
+void MainComponent::announceCurrentTime()
+{
+	announceTime();
+}
+
+void MainComponent::announceCurrentEffectsStatus()
+{
+	announceEffectsStatus();
+}
+void MainComponent::setCropStart()
+{
+	cropStart = transportSource.getCurrentPosition();
+
+	juce::String msg =
+		"Crop start set at " + formatTime(cropStart);
+
+	juce::AccessibilityHandler::postAnnouncement(
+		msg,
+		juce::AccessibilityHandler::AnnouncementPriority::high
+	);
+
+	repaint();
+}
+
+void MainComponent::setCropEnd()
+{
+	cropEnd = transportSource.getCurrentPosition();
+
+	juce::String msg =
+		"Crop end set at " + formatTime(cropEnd);
+
+	juce::AccessibilityHandler::postAnnouncement(
+		msg,
+		juce::AccessibilityHandler::AnnouncementPriority::high
+	);
+
+	repaint();
+}
+void MainComponent::selectEQBand(int direction)
+{
+	if (direction == 0)
+		return;
+
+	int step = direction > 0 ? 1 : kNumEQBands - 1;
+
+	eqSelectedBand =
+		(eqSelectedBand + step) % kNumEQBands;
+
+	juce::String msg;
+	msg << "Band " << (eqSelectedBand + 1)
+		<< ": " << eqBands[eqSelectedBand].name
+		<< ", "
+		<< (eqBands[eqSelectedBand].gainDB >= 0 ? "+" : "")
+		<< juce::String(eqBands[eqSelectedBand].gainDB, 1)
+		<< " dB"
+		<< (eqBands[eqSelectedBand].enabled ? ", on." : ", off.");
+
+	juce::AccessibilityHandler::postAnnouncement(
+		msg,
+		juce::AccessibilityHandler::AnnouncementPriority::high
+	);
+
+	repaint();
+}
+
+void MainComponent::toggleSelectedEQBand()
+{
+	eqBands[eqSelectedBand].enabled =
+		!eqBands[eqSelectedBand].enabled;
+
+	updateEQCoefficients();
+
+	juce::AccessibilityHandler::postAnnouncement(
+		eqBands[eqSelectedBand].name +
+		(eqBands[eqSelectedBand].enabled ? " on." : " off."),
+		juce::AccessibilityHandler::AnnouncementPriority::high
+	);
+
+	repaint();
+}
+
+void MainComponent::adjustSelectedEQGain(double amount)
+{
+	double& db = eqBands[eqSelectedBand].gainDB;
+
+	db = juce::jlimit(-12.0, 12.0, db + amount);
+	eqBands[eqSelectedBand].enabled = true;
+
+	updateEQCoefficients();
+
+	juce::String msg;
+	msg << eqBands[eqSelectedBand].name << " "
+		<< (db >= 0 ? "+" : "")
+		<< juce::String(db, 1) << " dB.";
+
+	juce::AccessibilityHandler::postAnnouncement(
+		msg,
+		juce::AccessibilityHandler::AnnouncementPriority::high
+	);
+
+	repaint();
+}
+
+void MainComponent::adjustSelectedEQQ(double amount)
+{
+	double& q = eqBands[eqSelectedBand].Q;
+
+	q = juce::jlimit(0.3, 10.0, q + amount);
+
+	updateEQCoefficients();
+
+	juce::String msg;
+	msg << eqBands[eqSelectedBand].name
+		<< " Q: " << juce::String(q, 2)
+		<< (q < 0.7 ? " (wide)" : q > 2.0 ? " (narrow)" : "");
+
+	juce::AccessibilityHandler::postAnnouncement(
+		msg,
+		juce::AccessibilityHandler::AnnouncementPriority::high
+	);
+
+	repaint();
+}
+void MainComponent::adjustMidFadeDuration(double amount)
+{
+	midFadeDuration = juce::jlimit(
+		0.1, 30.0, midFadeDuration + amount
+	);
+
+	juce::AccessibilityHandler::postAnnouncement(
+		"Mid-fade duration " +
+		juce::String(midFadeDuration, 1) + " seconds.",
+		juce::AccessibilityHandler::AnnouncementPriority::high
+	);
+
+	repaint();
+}
+
+void MainComponent::adjustMidFadePosition(double amount)
+{
+	double totalLength = transportSource.getLengthInSeconds();
+
+	midFadeCenter = juce::jlimit(
+		0.0,
+		juce::jmax(0.0, totalLength),
+		midFadeCenter + amount
+	);
+
+	saveUndoState(
+		"Mid-fade position " + juce::String(midFadeCenter, 1) + "s"
+	);
+
+	juce::AccessibilityHandler::postAnnouncement(
+		"Mid-fade centre " +
+		juce::String(midFadeCenter, 1) + " seconds.",
+		juce::AccessibilityHandler::AnnouncementPriority::high
+	);
+
+	repaint();
+}
+
+void MainComponent::adjustFadeInDuration(double amount)
+{
+	fadeInDuration = juce::jlimit(
+		0.1, 30.0, fadeInDuration + amount
+	);
+
+	juce::AccessibilityHandler::postAnnouncement(
+		"Fade in " + juce::String(fadeInDuration, 1) + " seconds.",
+		juce::AccessibilityHandler::AnnouncementPriority::high
+	);
+
+	repaint();
+}
+
+void MainComponent::adjustFadeOutDuration(double amount)
+{
+	fadeOutDuration = juce::jlimit(
+		0.1, 30.0, fadeOutDuration + amount
+	);
+
+	juce::AccessibilityHandler::postAnnouncement(
+		"Fade out " + juce::String(fadeOutDuration, 1) + " seconds.",
+		juce::AccessibilityHandler::AnnouncementPriority::high
+	);
+
+	repaint();
+}
+void MainComponent::adjustLowShelfFrequency(double amount)
+{
+	lowShelfFreq = juce::jlimit(
+		0.0, 2000.0, lowShelfFreq + amount
+	);
+
+	updateFilterCoefficients();
+
+	juce::AccessibilityHandler::postAnnouncement(
+		"Low shelf " + juce::String((int)lowShelfFreq) + " Hz.",
+		juce::AccessibilityHandler::AnnouncementPriority::high
+	);
+
+	repaint();
+}
+
+void MainComponent::adjustHighShelfFrequency(double amount)
+{
+	highShelfFreq = juce::jlimit(
+		1000.0, 20000.0, highShelfFreq + amount
+	);
+
+	updateFilterCoefficients();
+
+	juce::AccessibilityHandler::postAnnouncement(
+		"High shelf " + juce::String((int)highShelfFreq) + " Hz.",
+		juce::AccessibilityHandler::AnnouncementPriority::high
+	);
+
+	repaint();
+}
+
+void MainComponent::adjustGainBy(double amount)
+{
+	float newGain = juce::jlimit(
+		0.0f, 4.0f, gain + static_cast<float>(amount)
+	);
+
+	saveUndoState(
+		"Gain adjusted to " + juce::String(newGain, 2)
+	);
+
+	logEffect(
+		"Gain adjusted to " + juce::String(newGain, 2)
+	);
+
+	gain = newGain;
+
+	juce::AccessibilityHandler::postAnnouncement(
+		"Gain set to " + juce::String(gain, 1),
+		juce::AccessibilityHandler::AnnouncementPriority::high
+	);
+
+	repaint();
+}
+void MainComponent::openMenu(int menuIndex)
+{
+	if (menuBar != nullptr && menuIndex >= 0 && menuIndex < 4)
+		menuBar->openMenuByIndex(menuIndex);
+}
 
 bool MainComponent::checkIfOpenFile(bool isCommand, bool altDown) {
 	if (isCommand && !altDown && readerSource == nullptr && memorySource == nullptr && transportSource.getLengthInSeconds() <= 0.0)

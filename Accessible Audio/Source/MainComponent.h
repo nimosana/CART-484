@@ -1,9 +1,11 @@
 #pragma once
+
 #include <JuceHeader.h>
 #include "UI/CropDialog.h"
 #include "LookAndFeel/DarkLookAndFeel.h"
 #include "UI/AccessibleMenuBar.h"
 #include "GamepadManager.h"
+
 #include <deque>
 #include <array>
 
@@ -15,6 +17,7 @@ class MainComponent : public juce::AudioAppComponent,
 public:
 	MainComponent();
 	~MainComponent() override;
+
 	void paint(juce::Graphics&) override;
 	void resized() override;
 
@@ -25,6 +28,8 @@ public:
 
 	// Keyboard
 	bool keyPressed(const juce::KeyPress& key, juce::Component*) override;
+
+	// Effects
 	void toggleGainEditMode();
 	void toggleLowShelf();
 	void toggleLowShelfEdit();
@@ -40,10 +45,64 @@ public:
 	void toggleEqEdit();
 	bool checkIfOpenFile(bool, bool);
 
+	// Existing controller-ready functions
+	void scrubbingLeft();
+	void scrubbingRight();
 
-	// Mouse (EQ dragging) can make vytautas lose keyboard focus
-	//void mouseDown(const juce::MouseEvent& e) override;
-	//void mouseDrag(const juce::MouseEvent& e) override;
+	// Playback and navigation
+	void scrubToDigit(int digit);
+	void scrubBy(double seconds);
+	void jumpToStart();
+	void jumpToEnd();
+	void togglePlayback();
+
+	// File operations and history
+	void undoAction();
+	void redoAction();
+	void importAudioFile();
+	void exportAudioFile();
+
+	// Accessibility announcements
+	void announceCurrentTime();
+	void announceCurrentEffectsStatus();
+
+	// Cropping
+	void setCropStart();
+	void setCropEnd();
+	void applyCrop();
+
+	// EQ editing
+	void selectEQBand(int direction);
+	void toggleSelectedEQBand();
+	void adjustSelectedEQGain(double amount);
+	void adjustSelectedEQQ(double amount);
+
+	// Fade editing
+	void adjustMidFadeDuration(double amount);
+	void adjustMidFadePosition(double amount);
+	void adjustFadeInDuration(double amount);
+	void adjustFadeOutDuration(double amount);
+
+	// Filter and gain editing
+	void adjustLowShelfFrequency(double amount);
+	void adjustHighShelfFrequency(double amount);
+	void adjustGainBy(double amount);
+
+	// Menus
+	void openMenu(int menuIndex);
+
+	// Controller functions
+	void controllerDpadDown();
+	void controllerSquare();
+	void controllerTriangle();
+
+	// Trigger state
+	bool isL2Pressed() const;
+	bool isR2Pressed() const;
+
+	// Mouse (EQ dragging) can make Vytautas lose keyboard focus
+	// void mouseDown(const juce::MouseEvent& e) override;
+	// void mouseDrag(const juce::MouseEvent& e) override;
 
 	// Menu
 	juce::StringArray getMenuBarNames() override;
@@ -54,10 +113,8 @@ public:
 
 private:
 	void importFile();
-	void togglePlayback();
 	void exportModifiedFile();
 	void updateFilterCoefficients();
-	void applyCrop();
 	void openCropDialog(bool isStart);
 	void announceTime();
 	void announceEffectsStatus();
@@ -87,31 +144,43 @@ private:
 	bool gainEditMode = false;
 	bool scrubMode = false;
 
-	bool fadeInEnabled = false, fadeOutEnabled = false;
-	bool fadeInEditMode = false, fadeOutEditMode = false;
-	double fadeInDuration = 1.0, fadeOutDuration = 1.0;
+	bool fadeInEnabled = false;
+	bool fadeOutEnabled = false;
+	bool fadeInEditMode = false;
+	bool fadeOutEditMode = false;
+	double fadeInDuration = 1.0;
+	double fadeOutDuration = 1.0;
 
-	bool midFadeEnabled = false, midFadeEditMode = false;
-	double midFadeCenter = 0.0, midFadeDuration = 1.0;
+	bool midFadeEnabled = false;
+	bool midFadeEditMode = false;
+	double midFadeCenter = 0.0;
+	double midFadeDuration = 1.0;
 
-	bool lowPassEnabled = false, highPassEnabled = false;
-	bool lowFreqEditMode = false, highFreqEditMode = false;
-	double lowShelfFreq = 300.0, highShelfFreq = 8000.0;
+	bool lowPassEnabled = false;
+	bool highPassEnabled = false;
+	bool lowFreqEditMode = false;
+	bool highFreqEditMode = false;
+	double lowShelfFreq = 300.0;
+	double highShelfFreq = 8000.0;
 	double currentSampleRate = 44100.0;
 
-	juce::IIRFilter lowShelfFilter[2], highShelfFilter[2];
+	juce::IIRFilter lowShelfFilter[2];
+	juce::IIRFilter highShelfFilter[2];
 
 	juce::StringArray effectHistory;
 	void logEffect(const juce::String& description);
 
 	static constexpr int kNumEQBands = 11;
-	struct EQBand {
+
+	struct EQBand
+	{
 		juce::String name;
 		double freq, gainDB, Q;
 		bool enabled;
 	};
 
-	struct AppState {
+	struct AppState
+	{
 		juce::String description;
 		float gain, gainStep;
 		bool fadeInEnabled, fadeOutEnabled;
@@ -128,35 +197,45 @@ private:
 	};
 
 	static constexpr int maxUndoLevels = 50;
+
 	std::deque<AppState> undoStack, redoStack;
+
 	void saveUndoState(const juce::String& description);
-	void performUndo(), performRedo();
+	void performUndo();
+	void performRedo();
 	AppState captureCurrentState();
 	void restoreState(const AppState& state);
 
 	EQBand eqBands[kNumEQBands] = {
-		{"20 Hz", 20.0, 0.0, 1.0, false}, {"63 Hz", 63.0, 0.0, 1.0, false},
-		{"125 Hz", 125.0, 0.0, 1.0, false}, {"250 Hz", 250.0, 0.0, 1.0, false},
-		{"500 Hz", 500.0, 0.0, 1.0, false}, {"1k Hz", 1000.0, 0.0, 1.0, false},
-		{"2k Hz", 2000.0, 0.0, 1.0, false}, {"4k Hz", 4000.0, 0.0, 1.0, false},
-		{"8k Hz", 8000.0, 0.0, 1.0, false}, {"16k Hz", 16000.0, 0.0, 1.0, false},
-		{ "20k Hz", 20000.0, 0.0, 1.0, false }
+		{"20 Hz",    20.0,    0.0, 1.0, false},
+		{"63 Hz",    63.0,    0.0, 1.0, false},
+		{"125 Hz",   125.0,   0.0, 1.0, false},
+		{"250 Hz",   250.0,   0.0, 1.0, false},
+		{"500 Hz",   500.0,   0.0, 1.0, false},
+		{"1k Hz",    1000.0,  0.0, 1.0, false},
+		{"2k Hz",    2000.0,  0.0, 1.0, false},
+		{"4k Hz",    4000.0,  0.0, 1.0, false},
+		{"8k Hz",    8000.0,  0.0, 1.0, false},
+		{"16k Hz",   16000.0, 0.0, 1.0, false},
+		{"20k Hz",   20000.0, 0.0, 1.0, false}
 	};
 
-	bool eqEnabled = false, eqEditMode = false;
+	bool eqEnabled = false;
+	bool eqEditMode = false;
 	int eqSelectedBand = 0;
-	juce::Rectangle<int> eqSlidersArea;
-	juce::IIRFilter eqFilter[kNumEQBands][2];
 
-	// Dynamic layout: computed each paint() so curve+EQ share remaining height
+	juce::Rectangle<int> eqSlidersArea;
+
+	// Dynamic layout: computed each paint() so curve + EQ share remaining height
 	int eqFlexCurveH = 140;
 	int eqFlexH = 200;
+	juce::IIRFilter eqFilter[kNumEQBands][2];
 
 	void updateEQCoefficients();
 	void applyEQToBuffer(float* data, int numSamples, int channel);
 	void drawEQSliders(juce::Graphics& g, juce::Rectangle<int> area);
 
-	GamepadManager gamepad;   // <-- new, must be inside the class
+	GamepadManager gamepad;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MainComponent)
 };

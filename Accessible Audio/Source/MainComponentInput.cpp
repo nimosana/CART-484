@@ -62,7 +62,9 @@ bool MainComponent::keyPressed(const juce::KeyPress& key, juce::Component*)
 	bool altDown = key.getModifiers().isAltDown();
 	bool shiftDown = key.getModifiers().isShiftDown();
 	int kc = key.getKeyCode();
+
 	bool isCommand = false;
+
 	if (kc == 'g' || kc == 'G' || kc == 'e' || kc == 'E' ||
 		kc == 'q' || kc == 'Q' || kc == 'w' || kc == 'W' ||
 		kc == 'l' || kc == 'L' || kc == 'h' || kc == 'H' ||
@@ -70,15 +72,16 @@ bool MainComponent::keyPressed(const juce::KeyPress& key, juce::Component*)
 	{
 		isCommand = true;
 	}
-	if (checkIfOpenFile(isCommand, altDown)) return true;
 
+	if (checkIfOpenFile(isCommand, altDown))
+		return true;
 
-	// Digit scrub
+	// Digit scrub and effects shortcuts
 	if (readerSource != nullptr || transportSource.getLengthInSeconds() > 0.0)
 	{
 		if (c >= '0' && c <= '9')
 		{
-			transportSource.setPosition((c - '0') / 10.0 * transportSource.getLengthInSeconds());
+			scrubToDigit(c - '0');
 			return true;
 		}
 		else if (c == 'g')
@@ -88,12 +91,12 @@ bool MainComponent::keyPressed(const juce::KeyPress& key, juce::Component*)
 		}
 		else if (c == 't')
 		{
-			announceTime();
+			announceCurrentTime();
 			return true;
 		}
 		else if (c == 's' && !ctrlDown && !altDown)
 		{
-			announceEffectsStatus();
+			announceCurrentEffectsStatus();
 			return true;
 		}
 		else if (c == 'e' && !ctrlDown && !altDown)
@@ -103,18 +106,12 @@ bool MainComponent::keyPressed(const juce::KeyPress& key, juce::Component*)
 		}
 		else if (c == 'i')
 		{
-			cropStart = transportSource.getCurrentPosition();
-			juce::String msg = "Crop start set at " + formatTime(cropStart);
-			juce::AccessibilityHandler::postAnnouncement(msg, juce::AccessibilityHandler::AnnouncementPriority::high);
-			repaint();
+			setCropStart();
 			return true;
 		}
 		else if (c == 'o' && !ctrlDown)
 		{
-			cropEnd = transportSource.getCurrentPosition();
-			juce::String msg = "Crop end set at " + formatTime(cropEnd);
-			juce::AccessibilityHandler::postAnnouncement(msg, juce::AccessibilityHandler::AnnouncementPriority::high);
-			repaint();
+			setCropEnd();
 			return true;
 		}
 		else if (c == 'c' && shiftDown)
@@ -122,6 +119,7 @@ bool MainComponent::keyPressed(const juce::KeyPress& key, juce::Component*)
 			applyCrop();
 			return true;
 		}
+
 		if (c == 'l')
 		{
 			toggleLowShelf();
@@ -156,314 +154,278 @@ bool MainComponent::keyPressed(const juce::KeyPress& key, juce::Component*)
 		return true;
 	}
 
-	double scrubAmount = ctrlDown ? 10.0 : 2;
-	double currentPos = transportSource.getCurrentPosition();
-	double length = transportSource.getLengthInSeconds();
+	double scrubAmount = ctrlDown ? 10.0 : 2.0;
 
 	if (ctrlDown)
 	{
-		if (key.getKeyCode() == 'z' || key.getKeyCode() == 'Z')
+		if (kc == 'z' || kc == 'Z')
 		{
-			performUndo();
+			undoAction();
 			return true;
 		}
-		if (key.getKeyCode() == 'y' || key.getKeyCode() == 'Y')
+
+		if (kc == 'y' || kc == 'Y')
 		{
-			performRedo();
+			redoAction();
 			return true;
 		}
-		if (key.getKeyCode() == 'o' || key.getKeyCode() == 'O') {
-			importFile();
+
+		if (kc == 'o' || kc == 'O')
+		{
+			importAudioFile();
+			return true;
 		}
-		if (key.getKeyCode() == 's' || key.getKeyCode() == 'S') {
-			exportModifiedFile();
+
+		if (kc == 's' || kc == 'S')
+		{
+			exportAudioFile();
+			return true;
 		}
-		// Ctrl+L: enter/exit low shelf frequency edit mode
-		if (key.getKeyCode() == 'l' || key.getKeyCode() == 'L')
+
+		// Ctrl+L: low shelf frequency edit mode
+		if (kc == 'l' || kc == 'L')
 		{
 			toggleLowShelfEdit();
 			return true;
 		}
-		if (key.getKeyCode() == 'e' || key.getKeyCode() == 'E')
+
+		// Ctrl+E: EQ edit mode
+		if (kc == 'e' || kc == 'E')
 		{
 			toggleEqEdit();
 			return true;
 		}
-		// Ctrl+H: enter/exit high shelf frequency edit mode
-		if (key.getKeyCode() == 'h' || key.getKeyCode() == 'H')
+
+		// Ctrl+H: high shelf frequency edit mode
+		if (kc == 'h' || kc == 'H')
 		{
 			toggleHighShelfEdit();
 			return true;
 		}
-		// Ctrl+Q: enter/exit fade-in duration edit mode
-		if (key.getKeyCode() == 'q' || key.getKeyCode() == 'Q')
+
+		// Ctrl+Q: fade-in duration edit mode
+		if (kc == 'q' || kc == 'Q')
 		{
 			toggleFadeInEdit();
 			return true;
 		}
-		// Ctrl+W: enter/exit fade-out duration edit mode
-		if (key.getKeyCode() == 'w' || key.getKeyCode() == 'W')
+
+		// Ctrl+W: fade-out duration edit mode
+		if (kc == 'w' || kc == 'W')
 		{
 			toggleFadeOutEdit();
 			return true;
 		}
-		// Ctrl+M: enter/exit mid-fade edit mode
-		if (key.getKeyCode() == 'm' || key.getKeyCode() == 'M')
+
+		// Ctrl+M: mid-fade edit mode
+		if (kc == 'm' || kc == 'M')
 		{
 			toggleMidFadeEdit();
 			return true;
 		}
-		if (key.getKeyCode() == juce::KeyPress::homeKey)
+
+		// Ctrl+Home: jump to start
+		if (kc == juce::KeyPress::homeKey)
 		{
-			transportSource.setPosition(0.0);
-			repaint();
+			jumpToStart();
 			return true;
 		}
-		if (key.getKeyCode() == juce::KeyPress::endKey)
+
+		// Ctrl+End: jump to end
+		if (kc == juce::KeyPress::endKey)
 		{
-			double length = transportSource.getLengthInSeconds();
-			transportSource.setPosition(length);
-			juce::AccessibilityHandler::postAnnouncement("Moved to end, " + formatTime(length), juce::AccessibilityHandler::AnnouncementPriority::high);
-			repaint();
+			jumpToEnd();
 			return true;
 		}
 	}
 
-	// ── EQ Edit Mode: Shift+Left/Right switches bands, Up/Down adjusts gain ──
-	// These are consumed first so they don't fall through to scrub or mid-fade.
+	// EQ Edit Mode
+	// Shift+Left/Right selects bands.
+	// Up/Down adjusts gain; Ctrl+Up/Down adjusts Q.
 	if (eqEditMode)
 	{
 		if (shiftDown && !ctrlDown &&
-			(key.getKeyCode() == juce::KeyPress::rightKey || key.getKeyCode() == juce::KeyPress::leftKey))
+			(kc == juce::KeyPress::rightKey ||
+				kc == juce::KeyPress::leftKey))
 		{
-			bool isRight = (key.getKeyCode() == juce::KeyPress::rightKey);
-			eqSelectedBand = (eqSelectedBand + (isRight ? 1 : kNumEQBands - 1)) % kNumEQBands;
-			juce::String msg;
-			msg << "Band " << (eqSelectedBand + 1) << ": " << eqBands[eqSelectedBand].name
-				<< ", " << (eqBands[eqSelectedBand].gainDB >= 0 ? "+" : "")
-				<< juce::String(eqBands[eqSelectedBand].gainDB, 1) << " dB"
-				<< (eqBands[eqSelectedBand].enabled ? ", on." : ", off.");
-			juce::AccessibilityHandler::postAnnouncement(msg, juce::AccessibilityHandler::AnnouncementPriority::high);
-			repaint();
+			selectEQBand(
+				kc == juce::KeyPress::rightKey ? 1 : -1
+			);
 			return true;
 		}
+
 		if (key == juce::KeyPress::spaceKey)
 		{
-			eqBands[eqSelectedBand].enabled = !eqBands[eqSelectedBand].enabled;
-			updateEQCoefficients();
-			juce::AccessibilityHandler::postAnnouncement(eqBands[eqSelectedBand].name + (eqBands[eqSelectedBand].enabled ? " on." : " off."), juce::AccessibilityHandler::AnnouncementPriority::high);
-			repaint();
+			toggleSelectedEQBand();
 			return true;
 		}
-		if (key.getKeyCode() == juce::KeyPress::upKey || key.getKeyCode() == juce::KeyPress::downKey)
-		{
-			bool   up = (key.getKeyCode() == juce::KeyPress::upKey);
 
-			// Ctrl+Up/Down → adjust Q (bandwidth); plain Up/Down → adjust gain
+		if (kc == juce::KeyPress::upKey ||
+			kc == juce::KeyPress::downKey)
+		{
+			double direction =
+				kc == juce::KeyPress::upKey ? 1.0 : -1.0;
+
 			if (ctrlDown)
 			{
 				double step = shiftDown ? 0.5 : 0.1;
-				double& q = eqBands[eqSelectedBand].Q;
-				q = juce::jlimit(0.3, 10.0, q + (up ? step : -step));
-				updateEQCoefficients();
-				juce::String msg;
-				msg << eqBands[eqSelectedBand].name
-					<< " Q: " << juce::String(q, 2)
-					<< (q < 0.7 ? " (wide)" : q > 2.0 ? " (narrow)" : "");
-				juce::AccessibilityHandler::postAnnouncement(msg, juce::AccessibilityHandler::AnnouncementPriority::high);
-				repaint();
-				return true;
+				adjustSelectedEQQ(direction * step);
+			}
+			else
+			{
+				double step = shiftDown ? 3.0 : 1.0;
+				adjustSelectedEQGain(direction * step);
 			}
 
-			double step = shiftDown ? 3.0 : 1.0;
-			double& db = eqBands[eqSelectedBand].gainDB;
-			db = juce::jlimit(-12.0, 12.0, db + (up ? step : -step));
-			eqBands[eqSelectedBand].enabled = true;
-			updateEQCoefficients();
-			juce::String msg;
-			msg << eqBands[eqSelectedBand].name << " " << (db >= 0 ? "+" : "") << juce::String(db, 1) << " dB.";
-			juce::AccessibilityHandler::postAnnouncement(msg, juce::AccessibilityHandler::AnnouncementPriority::high);
-			repaint();
 			return true;
 		}
 	}
 
-	// ── Mid-Fade Edit Mode ─────────────────────────────────────────────────
+	// Mid-Fade Edit Mode
 	if (midFadeEditMode)
 	{
-		double totalLength = transportSource.getLengthInSeconds();
+		if (kc == juce::KeyPress::upKey)
+		{
+			adjustMidFadeDuration(0.1);
+			return true;
+		}
 
-		// Up/Down for Duration
-		if (key.getKeyCode() == juce::KeyPress::upKey)
+		if (kc == juce::KeyPress::downKey)
 		{
-			midFadeDuration = juce::jlimit(0.1, 30.0, midFadeDuration + 0.1);
-			juce::AccessibilityHandler::postAnnouncement("Mid-fade duration " + juce::String(midFadeDuration, 1) + " seconds.", juce::AccessibilityHandler::AnnouncementPriority::high);
-			repaint();
+			adjustMidFadeDuration(-0.1);
 			return true;
 		}
-		if (key.getKeyCode() == juce::KeyPress::downKey)
+
+		// Shift+Left/Right adjusts position
+		if (shiftDown &&
+			(kc == juce::KeyPress::rightKey ||
+				kc == juce::KeyPress::leftKey))
 		{
-			midFadeDuration = juce::jlimit(0.1, 30.0, midFadeDuration - 0.1);
-			juce::AccessibilityHandler::postAnnouncement("Mid-fade duration " + juce::String(midFadeDuration, 1) + " seconds.", juce::AccessibilityHandler::AnnouncementPriority::high);
-			repaint();
-			return true;
-		}
-		// Shift + Left/Right for Position
-		if (shiftDown && (key.getKeyCode() == juce::KeyPress::rightKey || key.getKeyCode() == juce::KeyPress::leftKey))
-		{
-			bool isRight = (key.getKeyCode() == juce::KeyPress::rightKey);
 			double step = ctrlDown ? 1.0 : 0.1;
-			midFadeCenter = juce::jlimit(0.0, juce::jmax(0.0, totalLength),
-				midFadeCenter + (isRight ? step : -step));
+			double direction =
+				kc == juce::KeyPress::rightKey ? 1.0 : -1.0;
 
-			saveUndoState("Mid-fade position " + juce::String(midFadeCenter, 1) + "s");
-
-			juce::String msg = "Mid-fade centre " + juce::String(midFadeCenter, 1) + " seconds. ";
-
-			juce::AccessibilityHandler::postAnnouncement(msg, juce::AccessibilityHandler::AnnouncementPriority::high);
-
-			repaint();
+			adjustMidFadePosition(direction * step);
 			return true;
 		}
 	}
 
-	// Left/Right scrubbing — only when Shift is NOT held (to avoid conflicting with edit modes above)
+	// Left/Right scrubbing when Shift is not held
 	if (!shiftDown)
 	{
-		if (key.getKeyCode() == juce::KeyPress::rightKey)
+		if (kc == juce::KeyPress::rightKey)
 		{
-			double newPos = juce::jlimit(0.0, length, currentPos + scrubAmount);
-			transportSource.setPosition(newPos);
-			repaint();
+			scrubBy(scrubAmount);
 			return true;
 		}
-		if (key.getKeyCode() == juce::KeyPress::leftKey)
+
+		if (kc == juce::KeyPress::leftKey)
 		{
-			double newPos = juce::jlimit(0.0, length, currentPos - scrubAmount);
-			transportSource.setPosition(newPos);
-			repaint();
+			scrubBy(-scrubAmount);
 			return true;
 		}
 	}
 
-	// Up/Down arrows: edit modes in priority order — fade in, fade out, filter freqs, gain
+	// Up/Down editing modes:
+	// fade in -> fade out -> low shelf -> high shelf -> gain
 	if (fadeInEditMode)
 	{
-		if (key.getKeyCode() == juce::KeyPress::upKey)
+		if (kc == juce::KeyPress::upKey)
 		{
-			fadeInDuration = juce::jlimit(0.1, 30.0, fadeInDuration + 0.1);
-			juce::AccessibilityHandler::postAnnouncement("Fade in " + juce::String(fadeInDuration, 1) + " seconds.", juce::AccessibilityHandler::AnnouncementPriority::high);
-			repaint();
+			adjustFadeInDuration(0.1);
 			return true;
 		}
-		if (key.getKeyCode() == juce::KeyPress::downKey)
+
+		if (kc == juce::KeyPress::downKey)
 		{
-			fadeInDuration = juce::jlimit(0.1, 30.0, fadeInDuration - 0.1);
-			juce::AccessibilityHandler::postAnnouncement("Fade in " + juce::String(fadeInDuration, 1) + " seconds.", juce::AccessibilityHandler::AnnouncementPriority::high);
-			repaint();
+			adjustFadeInDuration(-0.1);
 			return true;
 		}
 	}
 	else if (fadeOutEditMode)
 	{
-		if (key.getKeyCode() == juce::KeyPress::upKey)
+		if (kc == juce::KeyPress::upKey)
 		{
-			fadeOutDuration = juce::jlimit(0.1, 30.0, fadeOutDuration + 0.1);
-			juce::AccessibilityHandler::postAnnouncement("Fade out " + juce::String(fadeOutDuration, 1) + " seconds.", juce::AccessibilityHandler::AnnouncementPriority::high);
-			repaint();
+			adjustFadeOutDuration(0.1);
 			return true;
 		}
-		if (key.getKeyCode() == juce::KeyPress::downKey)
+
+		if (kc == juce::KeyPress::downKey)
 		{
-			fadeOutDuration = juce::jlimit(0.1, 30.0, fadeOutDuration - 0.1);
-			juce::AccessibilityHandler::postAnnouncement("Fade out " + juce::String(fadeOutDuration, 1) + " seconds.", juce::AccessibilityHandler::AnnouncementPriority::high);
-			repaint();
+			adjustFadeOutDuration(-0.1);
 			return true;
 		}
 	}
 	else if (lowFreqEditMode)
 	{
-		if (key.getKeyCode() == juce::KeyPress::upKey)
+		if (kc == juce::KeyPress::upKey)
 		{
-			lowShelfFreq = juce::jlimit(0.0, 2000.0, lowShelfFreq + 50.0);
-			updateFilterCoefficients();
-			juce::AccessibilityHandler::postAnnouncement("Low shelf " + juce::String((int)lowShelfFreq) + " Hz.", juce::AccessibilityHandler::AnnouncementPriority::high);
-			repaint();
+			adjustLowShelfFrequency(50.0);
 			return true;
 		}
-		if (key.getKeyCode() == juce::KeyPress::downKey)
+
+		if (kc == juce::KeyPress::downKey)
 		{
-			lowShelfFreq = juce::jlimit(0.0, 2000.0, lowShelfFreq - 50.0);
-			updateFilterCoefficients();
-			juce::AccessibilityHandler::postAnnouncement("Low shelf " + juce::String((int)lowShelfFreq) + " Hz.", juce::AccessibilityHandler::AnnouncementPriority::high);
-			repaint();
+			adjustLowShelfFrequency(-50.0);
 			return true;
 		}
 	}
 	else if (highFreqEditMode)
 	{
-		if (key.getKeyCode() == juce::KeyPress::upKey)
+		if (kc == juce::KeyPress::upKey)
 		{
-			highShelfFreq = juce::jlimit(1000.0, 20000.0, highShelfFreq + 200.0);
-			updateFilterCoefficients();
-			juce::AccessibilityHandler::postAnnouncement("High shelf " + juce::String((int)highShelfFreq) + " Hz.", juce::AccessibilityHandler::AnnouncementPriority::high);
-			repaint();
+			adjustHighShelfFrequency(200.0);
 			return true;
 		}
-		if (key.getKeyCode() == juce::KeyPress::downKey)
+
+		if (kc == juce::KeyPress::downKey)
 		{
-			highShelfFreq = juce::jlimit(1000.0, 20000.0, highShelfFreq - 200.0);
-			updateFilterCoefficients();
-			juce::AccessibilityHandler::postAnnouncement("High shelf " + juce::String((int)highShelfFreq) + " Hz.", juce::AccessibilityHandler::AnnouncementPriority::high);
-			repaint();
+			adjustHighShelfFrequency(-200.0);
 			return true;
 		}
 	}
 	else if (gainEditMode)
 	{
-		if (key.getKeyCode() == juce::KeyPress::upKey)
+		if (kc == juce::KeyPress::upKey)
 		{
-			saveUndoState("Gain increased to " + juce::String(gain + gainStep, 2));
-			logEffect("Gain increased to " + juce::String(gain + gainStep, 2));
-			gain = juce::jlimit(0.0f, 4.0f, gain + gainStep);
-			juce::AccessibilityHandler::postAnnouncement("Gain set to " + juce::String(gain, 1), juce::AccessibilityHandler::AnnouncementPriority::high);
-			repaint();
+			adjustGainBy(gainStep);
 			return true;
 		}
-		if (key.getKeyCode() == juce::KeyPress::downKey)
+
+		if (kc == juce::KeyPress::downKey)
 		{
-			saveUndoState("Gain decreased to " + juce::String(gain - gainStep, 2));
-			logEffect("Gain decreased to " + juce::String(gain - gainStep, 2));
-			gain = juce::jlimit(0.0f, 4.0f, gain - gainStep);
-			juce::AccessibilityHandler::postAnnouncement("Gain set to " + juce::String(gain, 1), juce::AccessibilityHandler::AnnouncementPriority::high);
-			repaint();
+			adjustGainBy(-gainStep);
 			return true;
 		}
 	}
 
-	// Alt+F / Alt+P opens menus
+	// Alt+F / Alt+P / Alt+E / Alt+H opens menus
 	if (altDown)
 	{
 		if (c == 'f')
 		{
-			if (menuBar) menuBar->openMenuByIndex(0);
+			openMenu(0);
 			return true;
 		}
+
 		if (c == 'p')
 		{
-			if (menuBar) menuBar->openMenuByIndex(1);
+			openMenu(1);
 			return true;
 		}
+
 		if (c == 'e')
 		{
-			if (menuBar) menuBar->openMenuByIndex(2);
+			openMenu(2);
 			return true;
 		}
-		if (c == 'h' && !key.getModifiers().isCtrlDown())
+
+		if (c == 'h' && !ctrlDown)
 		{
-			if (menuBar) menuBar->openMenuByIndex(3);
+			openMenu(3);
 			return true;
 		}
 	}
+
 	return false;
 }

@@ -16,6 +16,26 @@ public:
 	// Fired ~60x/sec with trigger pressure in [0,1] while pressed.
 	std::function<void(float left, float right)> onTriggers;
 
+	bool isL2Pressed() const
+	{
+		return leftTriggerValue > 16000;
+	}
+
+
+	Sint16 getL2Value() const
+	{
+		return leftTriggerValue;
+	}
+	bool isR2Pressed() const
+	{
+		return rightTriggerValue > 16000;
+	}
+
+
+	Sint16 getR2Value() const
+	{
+		return rightTriggerValue;
+	}
 	GamepadManager()
 	{
 		// Needed so events keep flowing when the JUCE window has focus but SDL has no window.
@@ -52,7 +72,7 @@ public:
 	}
 
 	// Handy named patterns that work as non-visual / non-audio feedback.
-	void tick() { rumble(1.0f, 1.0f, 75); }   // small click
+	void tick() { rumble(1.0f, 1.0f, 100); }   // small click
 	void bump() { rumble(1.0f, 1.0f, 200); }   // e.g. "start/end of file"
 	void warning() { rumble(1.0f, 1.0f, 300); }   // e.g. "nothing to undo"
 
@@ -74,7 +94,7 @@ public:
 	}
 
 	// Ready-made patterns
-	void doubleTick() { playPattern({ {1.0f, 1.0f, 75, 75}, {1.0f, 1.0f, 75, 0} }); }
+	void doubleTick() { playPattern({ {1.0f, 1.0f, 100, 100}, {1.0f, 1.0f, 100, 0} }); }
 	void doubleBump() { playPattern({ {0.7f, 0.3f, 120, 80}, {0.7f, 0.3f, 120, 0} }); }
 
 	void setLightbar(juce::Colour c)
@@ -84,43 +104,84 @@ public:
 	}
 
 private:
-
+	Sint16 leftTriggerValue = 0;
+	Sint16 rightTriggerValue = 0;
 	std::shared_ptr<bool> aliveFlag = std::make_shared<bool>(true);
+
 	void timerCallback() override
 	{
+		// Process events FIRST, even if no controller is currently open.
 		SDL_Event e;
+
 		while (SDL_PollEvent(&e))
 		{
 			switch (e.type)
 			{
 			case SDL_CONTROLLERDEVICEADDED:
-				if (pad == nullptr) openPad(e.cdevice.which);
+				if (pad == nullptr)
+					openPad(e.cdevice.which);
 				break;
+
 			case SDL_CONTROLLERDEVICEREMOVED:
-				if (pad != nullptr && e.cdevice.which == padInstanceId) closePad();
+				if (pad != nullptr && e.cdevice.which == padInstanceId)
+					closePad();
 				break;
+
 			case SDL_CONTROLLERBUTTONDOWN:
 				if (onButtonDown)
-					onButtonDown((SDL_GameControllerButton)e.cbutton.button);
+					onButtonDown(
+						static_cast<SDL_GameControllerButton>(e.cbutton.button)
+					);
 				break;
-			default: break;
+
+			default:
+				break;
 			}
 		}
 
-		if (pad == nullptr) return;
+		// A controller might still not be connected.
+		if (pad == nullptr)
+			return;
 
-		auto axis = [this](SDL_GameControllerAxis a) {
-			return juce::jlimit(-1.0f, 1.0f, SDL_GameControllerGetAxis(pad, a) / 32767.0f);
+		// Read raw trigger values: normally 0 to 32767.
+		leftTriggerValue = SDL_GameControllerGetAxis(
+			pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT
+		);
+
+		rightTriggerValue = SDL_GameControllerGetAxis(
+			pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT
+		);
+
+		// Read and normalize stick axes.
+		auto axis = [this](SDL_GameControllerAxis a)
+			{
+				return static_cast<float>(
+					SDL_GameControllerGetAxis(pad, a)
+					) / 32767.0f;
 			};
-		auto dead = [](float v) { return std::abs(v) < 0.2f ? 0.0f : v; };
 
-		float lx = dead(axis(SDL_CONTROLLER_AXIS_LEFTX)), ly = dead(axis(SDL_CONTROLLER_AXIS_LEFTY));
-		float rx = dead(axis(SDL_CONTROLLER_AXIS_RIGHTX)), ry = dead(axis(SDL_CONTROLLER_AXIS_RIGHTY));
-		float lt = axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT), rt = axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
+		auto dead = [](float v)
+			{
+				return std::abs(v) < 0.2f ? 0.0f : v;
+			};
 
-		if (onLeftStick && (lx != 0.0f || ly != 0.0f)) onLeftStick(lx, ly);
-		if (onRightStick && (rx != 0.0f || ry != 0.0f)) onRightStick(rx, ry);
-		if (onTriggers && (lt > 0.05f || rt > 0.05f)) onTriggers(lt, rt);
+		float lx = dead(axis(SDL_CONTROLLER_AXIS_LEFTX));
+		float ly = dead(axis(SDL_CONTROLLER_AXIS_LEFTY));
+		float rx = dead(axis(SDL_CONTROLLER_AXIS_RIGHTX));
+		float ry = dead(axis(SDL_CONTROLLER_AXIS_RIGHTY));
+
+		float lt = static_cast<float>(leftTriggerValue) / 32767.0f;
+		float rt = static_cast<float>(rightTriggerValue) / 32767.0f;
+
+		if (onLeftStick && (lx != 0.0f || ly != 0.0f))
+			onLeftStick(lx, ly);
+
+		if (onRightStick && (rx != 0.0f || ry != 0.0f))
+			onRightStick(rx, ry);
+
+		// Report trigger values while either trigger is pressed.
+		if (onTriggers && (lt > 0.05f || rt > 0.05f))
+			onTriggers(lt, rt);
 	}
 
 	void openPad(int deviceIndex)

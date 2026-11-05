@@ -21,140 +21,269 @@ MainComponent::MainComponent()
 	juce::MessageManager::callAsync([this]() { grabKeyboardFocus(); });
 	setAudioChannels(0, 2);
 
-	// ---- Gamepad mapping: PS5 DualSense controller ----
+
+
+	// Add this include if it is not already present:
+#include <unordered_map>
+
+// ---- Gamepad mapping: PS5 DualSense controller ----
 	gamepad.onButtonDown = [this](SDL_GameControllerButton b)
 		{
+			// Detect a second press of the same button within 300 ms.
+			// The first press performs the regular action immediately.
+			auto isDoublePress = [](SDL_GameControllerButton button)
+				{
+					static std::unordered_map<int, Uint32> lastPressTimes;
+
+					const int key = static_cast<int>(button);
+					const Uint32 now = SDL_GetTicks();
+
+					auto it = lastPressTimes.find(key);
+
+					if (it != lastPressTimes.end() &&
+						now - it->second <= 300)
+					{
+						lastPressTimes.erase(it);
+						return true;
+					}
+
+					lastPressTimes[key] = now;
+					return false;
+				};
+
+			// L2 increases adjustment size; R2 decreases it.
+			// L2 takes priority if both triggers are held.
+			const double stepScale =
+				gamepad.isL2Pressed() ? 5.0 :
+				gamepad.isR2Pressed() ? 0.2 : 1.0;
+
 			switch (b)
 			{
 				// ---- Face buttons ----
 
-			case SDL_CONTROLLER_BUTTON_A: // Cross (✕)
+			case SDL_CONTROLLER_BUTTON_A: // Cross (✕): Play / Pause
 				togglePlayback();
 				gamepad.tick();
 				break;
 
-			case SDL_CONTROLLER_BUTTON_B: // Circle (○)
-				toggleHighShelf();
+			case SDL_CONTROLLER_BUTTON_B: // Circle (○): Gain edit mode
+				toggleGainEditMode();
 				break;
 
-			case SDL_CONTROLLER_BUTTON_X: // Square (□)
-				announceTime();
-				break;
-
-			case SDL_CONTROLLER_BUTTON_Y: // Triangle (△)
-				announceEffectsStatus();
-				break;
-
-
-				// ---- D-pad ----
-
-			case SDL_CONTROLLER_BUTTON_DPAD_UP: // D-pad Up
-				// TODO: Assign action
-				break;
-
-			case SDL_CONTROLLER_BUTTON_DPAD_DOWN: // D-pad Down
-				// TODO: Assign action
-				break;
-
-			case SDL_CONTROLLER_BUTTON_DPAD_LEFT: // D-pad Left
-			{
-				double currentPos = transportSource.getCurrentPosition();
-				double newPos = currentPos - 5.0;
-
-				if (newPos < 0.0)
-				{
-					transportSource.setPosition(0.0);
-					gamepad.doubleTick();
-				}
+			case SDL_CONTROLLER_BUTTON_Y: // Triangle (△): High shelf
+				if (isDoublePress(b))
+					toggleHighShelfEdit();
 				else
+					toggleHighShelf();
+				break;
+
+			case SDL_CONTROLLER_BUTTON_X: // Square (□): Low shelf
+				if (isDoublePress(b))
+					toggleLowShelfEdit();
+				else
+					toggleLowShelf();
+				break;
+
+
+				// ---- D-pad: Up / Down ----
+
+			case SDL_CONTROLLER_BUTTON_DPAD_UP:
+			{
+				if (eqEditMode)
 				{
-					transportSource.setPosition(newPos);
-					gamepad.tick();
+					if (gamepad.isL2Pressed() || gamepad.isR2Pressed())
+						adjustSelectedEQGain(1.0 * stepScale);
+					else
+						adjustSelectedEQGain(1.0);
 				}
+				else if (midFadeEditMode)
+				{
+					adjustMidFadeDuration(0.1 * stepScale);
+				}
+				else if (fadeInEditMode)
+				{
+					adjustFadeInDuration(0.1 * stepScale);
+				}
+				else if (fadeOutEditMode)
+				{
+					adjustFadeOutDuration(0.1 * stepScale);
+				}
+				else if (lowFreqEditMode)
+				{
+					adjustLowShelfFrequency(50.0 * stepScale);
+				}
+				else if (highFreqEditMode)
+				{
+					adjustHighShelfFrequency(200.0 * stepScale);
+				}
+				else if (gainEditMode)
+				{
+					adjustGainBy(gainStep * stepScale);
+				}
+
 				break;
 			}
 
-			case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: // D-pad Right
+			case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
 			{
-				double currentPos = transportSource.getCurrentPosition();
-				double newPos = currentPos + 5.0;
-				double length = transportSource.getLengthInSeconds();
+				if (eqEditMode)
+				{
+					adjustSelectedEQGain(-1.0 * stepScale);
+				}
+				else if (midFadeEditMode)
+				{
+					adjustMidFadeDuration(-0.1 * stepScale);
+				}
+				else if (fadeInEditMode)
+				{
+					adjustFadeInDuration(-0.1 * stepScale);
+				}
+				else if (fadeOutEditMode)
+				{
+					adjustFadeOutDuration(-0.1 * stepScale);
+				}
+				else if (lowFreqEditMode)
+				{
+					adjustLowShelfFrequency(-50.0 * stepScale);
+				}
+				else if (highFreqEditMode)
+				{
+					adjustHighShelfFrequency(-200.0 * stepScale);
+				}
+				else if (gainEditMode)
+				{
+					adjustGainBy(-gainStep * stepScale);
+				}
 
-				if (length > 0.0 && newPos >= length)
+				break;
+			}
+
+
+			// ---- D-pad: Left / Right ----
+
+			case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
+			{
+				if (eqEditMode)
 				{
-					transportSource.setPosition(length);
-					gamepad.doubleTick();
+					selectEQBand(-1);
 				}
-				else
+				else if (midFadeEditMode)
 				{
-					transportSource.setPosition(newPos);
-					gamepad.tick();
+					adjustMidFadePosition(-0.1 * stepScale);
 				}
+				else if (lowFreqEditMode)
+				{
+					adjustLowShelfFrequency(-50.0 * stepScale);
+				}
+				else if (highFreqEditMode)
+				{
+					adjustHighShelfFrequency(-200.0 * stepScale);
+				}
+				else if (fadeInEditMode)
+				{
+					adjustFadeInDuration(-0.1 * stepScale);
+				}
+				else if (fadeOutEditMode)
+				{
+					adjustFadeOutDuration(-0.1 * stepScale);
+				}
+				else if (!gainEditMode)
+				{
+					// Scrub only when no relevant editing mode is active.
+					scrubBy(-2.0 * stepScale);
+				}
+
+				break;
+			}
+
+			case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
+			{
+				if (eqEditMode)
+				{
+					selectEQBand(1);
+				}
+				else if (midFadeEditMode)
+				{
+					adjustMidFadePosition(0.1 * stepScale);
+				}
+				else if (lowFreqEditMode)
+				{
+					adjustLowShelfFrequency(50.0 * stepScale);
+				}
+				else if (highFreqEditMode)
+				{
+					adjustHighShelfFrequency(200.0 * stepScale);
+				}
+				else if (fadeInEditMode)
+				{
+					adjustFadeInDuration(0.1 * stepScale);
+				}
+				else if (fadeOutEditMode)
+				{
+					adjustFadeOutDuration(0.1 * stepScale);
+				}
+				else if (!gainEditMode)
+				{
+					scrubBy(2.0 * stepScale);
+				}
+
 				break;
 			}
 
 
 			// ---- Shoulder buttons ----
 
-			case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: // L1
-				performUndo();
+			case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: // L1: Fade in
+				if (isDoublePress(b))
+					toggleFadeInEdit();
+				else
+					toggleFadeIn();
 				break;
 
-			case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: // R1
-				performRedo();
+			case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: // R1: Fade out
+				if (isDoublePress(b))
+					toggleFadeOutEdit();
+				else
+					toggleFadeOut();
 				break;
 
 
 				// ---- Stick clicks ----
 
-			case SDL_CONTROLLER_BUTTON_LEFTSTICK: // L3 (press left stick)
-				// TODO: Assign action
+			case SDL_CONTROLLER_BUTTON_LEFTSTICK: // L3: Jump to start
+				jumpToStart();
+				gamepad.tick();
 				break;
 
-			case SDL_CONTROLLER_BUTTON_RIGHTSTICK: // R3 (press right stick)
-				// TODO: Assign action
+			case SDL_CONTROLLER_BUTTON_RIGHTSTICK: // R3: Jump to end
+				jumpToEnd();
+				gamepad.tick();
 				break;
 
 
 				// ---- Center / system buttons ----
 
-			case SDL_CONTROLLER_BUTTON_BACK: // Create button (left of touchpad)
-				// TODO: Assign action
+			case SDL_CONTROLLER_BUTTON_BACK: // Create: Open file
+				importAudioFile();
 				break;
 
-			case SDL_CONTROLLER_BUTTON_START: // Options button (right of touchpad)
-				openCropDialog(true);
+			case SDL_CONTROLLER_BUTTON_START: // Options: Announce time
+				announceCurrentTime();
 				break;
 
-			case SDL_CONTROLLER_BUTTON_GUIDE: // PS button
-				// TODO: Assign action
+			case SDL_CONTROLLER_BUTTON_GUIDE: // PS button: Announce effects
+				announceCurrentEffectsStatus();
 				break;
 
-			case SDL_CONTROLLER_BUTTON_TOUCHPAD: // Touchpad click
-				// TODO: Assign action
+			case SDL_CONTROLLER_BUTTON_TOUCHPAD:
+				// No action assigned.
 				break;
 
-
-				// ---- Additional controller buttons ----
-
-			case SDL_CONTROLLER_BUTTON_MISC1: // Miscellaneous button (often Mute)
-				// TODO: Assign action
-				break;
-
-			case SDL_CONTROLLER_BUTTON_PADDLE1: // Rear paddle 1 (supported controllers)
-				// TODO: Assign action
-				break;
-
-			case SDL_CONTROLLER_BUTTON_PADDLE2: // Rear paddle 2 (supported controllers)
-				// TODO: Assign action
-				break;
-
-			case SDL_CONTROLLER_BUTTON_PADDLE3: // Rear paddle 3 (supported controllers)
-				// TODO: Assign action
-				break;
-
-			case SDL_CONTROLLER_BUTTON_PADDLE4: // Rear paddle 4 (supported controllers)
-				// TODO: Assign action
+			case SDL_CONTROLLER_BUTTON_MISC1: // MUTE: EQ
+				if (isDoublePress(b))
+					toggleEqEdit();
+				else
+					toggleEq();
 				break;
 
 
@@ -164,7 +293,6 @@ MainComponent::MainComponent()
 				break;
 			}
 		};
-
 	startTimerHz(60);
 }
 
