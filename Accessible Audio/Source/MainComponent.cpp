@@ -72,14 +72,20 @@ MainComponent::MainComponent()
 
 			case SDL_CONTROLLER_BUTTON_Y: // Triangle (△): High shelf
 				if (isDoublePress(b))
+				{
 					toggleHighShelfEdit();
+					gamepad.bump();
+				}
 				else
 					toggleHighShelf();
 				break;
 
 			case SDL_CONTROLLER_BUTTON_X: // Square (□): Low shelf
 				if (isDoublePress(b))
+				{
 					toggleLowShelfEdit();
+					gamepad.bump();
+				}
 				else
 					toggleLowShelf();
 				break;
