@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
+#include <vector>
 //#include <SDL.h>   // SDL2 (add include path + link SDL2.lib / SDL2main not needed)
 
 // Polls an SDL GameController (PS5 DualSense, PS4, Xbox...) on the JUCE message
@@ -79,7 +80,7 @@ public:
 	struct Pulse { float low; float high; int ms; int gapAfterMs; };
 
 	// Plays a sequence of pulses, e.g. playPattern({ {0,0.6f,40,60}, {0,0.6f,40,0} });
-	void playPattern(std::initializer_list<Pulse> pulses)
+	void playPattern(const std::vector<Pulse>& pulses)
 	{
 		int startAt = 0;
 		for (const auto& p : pulses)
@@ -96,6 +97,20 @@ public:
 	// Ready-made patterns
 	void doubleTick() { playPattern({ {1.0f, 1.0f, 100, 100}, {1.0f, 1.0f, 100, 0} }); }
 	void doubleBump() { playPattern({ {0.7f, 0.3f, 120, 80}, {0.7f, 0.3f, 120, 0} }); }
+
+	void playMorseNumber(int number)
+	{
+		static const char* codes[] = { "-----", ".----", "..---", "...--", "....-", ".....", "-....", "--...", "---..", "----." };
+		if (number < 0 || number > 9)
+			return;
+
+		std::vector<Pulse> pulses;
+		for (char symbol : juce::String(codes[number]).toStdString())
+			pulses.push_back({ 1.0f, 1.0f, symbol == '.' ? 100 : 300, 100 });
+		if (!pulses.empty())
+			pulses.back().gapAfterMs = 0;
+		playPattern(pulses);
+	}
 
 	void setLightbar(juce::Colour c)
 	{

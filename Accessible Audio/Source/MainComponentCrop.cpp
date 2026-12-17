@@ -49,6 +49,11 @@ void MainComponent::openCropDialog(bool isStart)
 //==============================================================================
 void MainComponent::applyCrop()
 {
+	if (!cropEnabled)
+	{
+		juce::AccessibilityHandler::postAnnouncement("Cropping is disabled. Enable it with Triangle while Crop is selected.", juce::AccessibilityHandler::AnnouncementPriority::high);
+		return;
+	}
     if (readerSource == nullptr && memorySource == nullptr)
     {
         juce::AccessibilityHandler::postAnnouncement("No file loaded.", juce::AccessibilityHandler::AnnouncementPriority::high);

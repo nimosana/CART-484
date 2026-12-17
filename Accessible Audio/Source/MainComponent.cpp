@@ -23,34 +23,9 @@ MainComponent::MainComponent()
 
 
 
-	// Add this include if it is not already present:
-#include <unordered_map>
-
 // ---- Gamepad mapping: PS5 DualSense controller ----
 	gamepad.onButtonDown = [this](SDL_GameControllerButton b)
 		{
-			// Detect a second press of the same button within 300 ms.
-			// The first press performs the regular action immediately.
-			auto isDoublePress = [](SDL_GameControllerButton button)
-				{
-					static std::unordered_map<int, Uint32> lastPressTimes;
-
-					const int key = static_cast<int>(button);
-					const Uint32 now = SDL_GetTicks();
-
-					auto it = lastPressTimes.find(key);
-
-					if (it != lastPressTimes.end() &&
-						now - it->second <= 300)
-					{
-						lastPressTimes.erase(it);
-						return true;
-					}
-
-					lastPressTimes[key] = now;
-					return false;
-				};
-
 			// L2 increases adjustment size; R2 decreases it.
 			// L2 takes priority if both triggers are held.
 			const double stepScale =
@@ -66,28 +41,56 @@ MainComponent::MainComponent()
 				gamepad.tick();
 				break;
 
-			case SDL_CONTROLLER_BUTTON_B: // Circle (○): Gain edit mode
-				toggleGainEditMode();
+			case SDL_CONTROLLER_BUTTON_B: // Circle: no effect assignment
 				break;
 
-			case SDL_CONTROLLER_BUTTON_Y: // Triangle (△): High shelf
-				if (isDoublePress(b))
+			case SDL_CONTROLLER_BUTTON_Y: // Triangle: toggle selected effect
+				switch (selectedControllerEffect)
 				{
-					toggleHighShelfEdit();
-					gamepad.bump();
+				case 0:
+					// Gain is neutral at 1.0; remember its level while toggled off.
+					if (std::abs(gain - 1.0f) > 0.01f)
+					{
+						controllerGainLevel = gain;
+						saveUndoState("Gain off");
+						gain = 1.0f;
+						gainEditMode = false;
+					}
+					else
+					{
+						saveUndoState("Gain on");
+						gain = controllerGainLevel;
+					}
+					juce::AccessibilityHandler::postAnnouncement(gain == 1.0f ? "Gain off." : "Gain on.", juce::AccessibilityHandler::AnnouncementPriority::high);
+					repaint();
+					break;
+				case 1: toggleMidFade(); break;
+				case 2: if (fadeInEnabled) fadeInEditMode = false; toggleFadeIn(); break;
+				case 3: if (fadeOutEnabled) fadeOutEditMode = false; toggleFadeOut(); break;
+				case 4: if (lowPassEnabled) lowFreqEditMode = false; toggleLowShelf(); break;
+				case 5: if (highPassEnabled) highFreqEditMode = false; toggleHighShelf(); break;
+				case 6:
+					cropEnabled = !cropEnabled;
+					juce::AccessibilityHandler::postAnnouncement(cropEnabled ? "Cropping enabled." : "Cropping disabled.", juce::AccessibilityHandler::AnnouncementPriority::high);
+					repaint();
+					break;
+				case 7: if (eqEnabled) eqEditMode = false; toggleEq(); break;
 				}
-				else
-					toggleHighShelf();
+				gamepad.bump();
 				break;
 
-			case SDL_CONTROLLER_BUTTON_X: // Square (□): Low shelf
-				if (isDoublePress(b))
+			case SDL_CONTROLLER_BUTTON_X: // Square: enter/leave selected effect edit mode
+				switch (selectedControllerEffect)
 				{
-					toggleLowShelfEdit();
-					gamepad.bump();
+				case 0: toggleGainEditMode(); break;
+				case 1: toggleMidFadeEdit(); break;
+				case 2: toggleFadeInEdit(); break;
+				case 3: toggleFadeOutEdit(); break;
+				case 4: toggleLowShelfEdit(); break;
+				case 5: toggleHighShelfEdit(); break;
+				case 7: toggleEqEdit(); break;
 				}
-				else
-					toggleLowShelf();
+				gamepad.bump();
 				break;
 
 
@@ -95,7 +98,14 @@ MainComponent::MainComponent()
 
 			case SDL_CONTROLLER_BUTTON_DPAD_UP:
 			{
-				if (eqEditMode)
+				if (gamepad.isL2Pressed() && gamepad.isR2Pressed())
+				{
+					selectedControllerEffect = (selectedControllerEffect + 7) % 8;
+					static const char* names[] = { "Gain", "Mid-fade", "Fade in", "Fade out", "Low shelf", "High shelf", "Cropping", "EQ" };
+					juce::AccessibilityHandler::postAnnouncement("Selected " + juce::String(names[selectedControllerEffect]), juce::AccessibilityHandler::AnnouncementPriority::high);
+					gamepad.playMorseNumber(selectedControllerEffect + 1);
+				}
+				else if (eqEditMode)
 				{
 					if (gamepad.isL2Pressed() || gamepad.isR2Pressed())
 						adjustSelectedEQGain(1.0 * stepScale);
@@ -132,7 +142,14 @@ MainComponent::MainComponent()
 
 			case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
 			{
-				if (eqEditMode)
+				if (gamepad.isL2Pressed() && gamepad.isR2Pressed())
+				{
+					selectedControllerEffect = (selectedControllerEffect + 1) % 8;
+					static const char* names[] = { "Gain", "Mid-fade", "Fade in", "Fade out", "Low shelf", "High shelf", "Cropping", "EQ" };
+					juce::AccessibilityHandler::postAnnouncement("Selected " + juce::String(names[selectedControllerEffect]), juce::AccessibilityHandler::AnnouncementPriority::high);
+					gamepad.playMorseNumber(selectedControllerEffect + 1);
+				}
+				else if (eqEditMode)
 				{
 					adjustSelectedEQGain(-1.0 * stepScale);
 				}
@@ -239,18 +256,14 @@ MainComponent::MainComponent()
 
 			// ---- Shoulder buttons ----
 
-			case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: // L1: Fade in
-				if (isDoublePress(b))
-					toggleFadeInEdit();
-				else
-					toggleFadeIn();
+			case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: // L1: Crop-in point when Crop is selected
+				if (selectedControllerEffect == 6)
+					setCropStart();
 				break;
 
-			case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: // R1: Fade out
-				if (isDoublePress(b))
-					toggleFadeOutEdit();
-				else
-					toggleFadeOut();
+			case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: // R1: Crop-out point when Crop is selected
+				if (selectedControllerEffect == 6)
+					setCropEnd();
 				break;
 
 
@@ -286,10 +299,6 @@ MainComponent::MainComponent()
 				break;
 
 			case SDL_CONTROLLER_BUTTON_MISC1: // MUTE: EQ
-				if (isDoublePress(b))
-					toggleEqEdit();
-				else
-					toggleEq();
 				break;
 
 
@@ -626,11 +635,11 @@ void MainComponent::paint(juce::Graphics& g)
 	g.setColour(juce::Colour(DarkLookAndFeel::line1));
 	g.drawHorizontalLine(cropHeader.getBottom(), (float)cropBounds.getX() + 6, (float)cropBounds.getRight() - 6);
 	g.setFont(juce::Font(16.0f, juce::Font::bold));
-	g.setColour(hasCropPoints ? juce::Colour(DarkLookAndFeel::accentPurple) : juce::Colour(DarkLookAndFeel::txt1));
-	g.drawText("Crop", cropHeader.getX() + 14, cropHeader.getY() + 4, 60, 20, juce::Justification::centredLeft);
+	g.setColour(cropEnabled ? juce::Colour(DarkLookAndFeel::accentPurple) : juce::Colour(DarkLookAndFeel::txt2));
+	g.drawText(cropEnabled ? "Crop ON" : "Crop OFF", cropHeader.getX() + 14, cropHeader.getY() + 4, 90, 20, juce::Justification::centredLeft);
 	g.setFont(juce::Font(13.0f));
 	g.setColour(juce::Colour(DarkLookAndFeel::txt2));
-	g.drawText("I = In  |  O = Out  |  Shift+C = Apply", cropHeader.getX() + 76, cropHeader.getY() + 4, cropHeader.getWidth() - 84, 20, juce::Justification::centredLeft, false);
+	g.drawText("In: I/L1  |  Out: O/R1  |  Shift+C: Apply", cropHeader.getX() + 108, cropHeader.getY() + 4, cropHeader.getWidth() - 116, 20, juce::Justification::centredLeft, false);
 
 	auto cropDetail = cropBounds;
 	juce::String inStr = (cropStart >= 0.0) ? formatTime(cropStart) : "--";

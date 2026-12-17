@@ -138,6 +138,7 @@ private:
 	int fileNumChannels = 2;
 	double cropStart = -1.0;
 	double cropEnd = -1.0;
+	bool cropEnabled = true;
 
 	float gain = 1.0f;
 	float gainStep = 0.1f;
@@ -223,6 +224,8 @@ private:
 	bool eqEnabled = false;
 	bool eqEditMode = false;
 	int eqSelectedBand = 0;
+	int selectedControllerEffect = 0; // Gain, mid-fade, fade in/out, shelves, crop, EQ
+	float controllerGainLevel = 2.0f;
 
 	juce::Rectangle<int> eqSlidersArea;
 
