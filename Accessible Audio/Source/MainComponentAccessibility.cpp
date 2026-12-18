@@ -35,6 +35,8 @@ void MainComponent::announceEffectsStatus()
         activeEffects.add("Fade out is on for " + juce::String(fadeOutDuration, 1) + " seconds.");
     if (midFadeEnabled)
         activeEffects.add("Mid-fade is on, centred at " + formatTime(midFadeCenter) + ", duration " + juce::String(midFadeDuration, 1) + " seconds.");
+    if (splitEnabled)
+        activeEffects.add("File split is on at " + (splitPoint >= 0.0 ? formatTime(splitPoint) : juce::String("no split point set")) + (splitKeepBefore ? ", keeping audio before the point." : ", keeping audio after the point."));
     if (eqEnabled)
     {
         int activeBands = 0;

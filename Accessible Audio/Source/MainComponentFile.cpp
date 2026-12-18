@@ -29,6 +29,11 @@ void MainComponent::importFile()
             currentSampleRate = reader->sampleRate;
             fileSampleRate = reader->sampleRate;
             fileNumChannels = (int)reader->numChannels;
+            cropStart = cropEnd = -1.0;
+            splitPoint = -1.0;
+            splitEnabled = false;
+            splitKeepBefore = true;
+            splitEditMode = false;
             updateFilterCoefficients();
             updateEQCoefficients();
             auto newSource = std::make_unique<juce::AudioFormatReaderSource>(reader.release(), true);
@@ -51,8 +56,8 @@ void MainComponent::togglePlayback()
 
 void MainComponent::exportModifiedFile()
 {
-    bool hasMemoryBuffer = (sharedAudioBuffer != nullptr && sharedAudioBuffer->getNumSamples() > 0);
-    if (!hasMemoryBuffer && (readerSource == nullptr || !currentFile.existsAsFile()))
+    if ((sharedAudioBuffer == nullptr || sharedAudioBuffer->getNumSamples() <= 0) &&
+        (readerSource == nullptr || !currentFile.existsAsFile()))
         return;
     auto chooser = std::make_shared<juce::FileChooser>(
         "Export modified WAV file",
@@ -61,19 +66,75 @@ void MainComponent::exportModifiedFile()
     chooser->launchAsync(
         juce::FileBrowserComponent::saveMode |
         juce::FileBrowserComponent::canSelectFiles,
-        [this, hasMemoryBuffer, chooser](const juce::FileChooser& fc)
+        [this, chooser](const juce::FileChooser& fc)
         {
             auto outputFile = fc.getResult();
             if (outputFile == juce::File{}) return;
             if (!outputFile.hasFileExtension(".wav"))
                 outputFile = outputFile.withFileExtension(".wav");
+
+            // Resolve the active source and its cut range after the async file chooser
+            // returns, so edits made while it is open are included in this export.
+            const bool hasMemoryBuffer = (sharedAudioBuffer != nullptr && sharedAudioBuffer->getNumSamples() > 0);
+            std::unique_ptr<juce::AudioFormatReader> sourceReader;
+            if (!hasMemoryBuffer)
+            {
+                if (readerSource == nullptr || !currentFile.existsAsFile()) return;
+                sourceReader.reset(formatManager.createReaderFor(currentFile));
+                if (sourceReader == nullptr) return;
+            }
+
+            const double exportSR = hasMemoryBuffer ? fileSampleRate : sourceReader->sampleRate;
+            const int exportChannels = hasMemoryBuffer ? sharedAudioBuffer->getNumChannels() : (int)sourceReader->numChannels;
+            const juce::int64 sourceSamples = hasMemoryBuffer
+                ? (juce::int64)sharedAudioBuffer->getNumSamples()
+                : sourceReader->lengthInSamples;
+            if (exportSR <= 0.0 || exportChannels <= 0 || sourceSamples <= 0) return;
+            const double sourceLength = (double)sourceSamples / exportSR;
+            if (splitEnabled && splitPoint < 0.0)
+            {
+                juce::AccessibilityHandler::postAnnouncement("File split is enabled, but no split point has been set. Press T to set one before exporting.", juce::AccessibilityHandler::AnnouncementPriority::high);
+                return;
+            }
+            auto startSample = (juce::int64)(juce::jlimit(0.0, sourceLength, cropStart >= 0.0 ? cropStart : 0.0) * exportSR);
+            auto endSample = (juce::int64)(juce::jlimit(0.0, sourceLength, cropEnd >= 0.0 ? cropEnd : sourceLength) * exportSR);
+            if (splitEnabled && splitPoint >= 0.0)
+            {
+                const auto splitSample = (juce::int64)(juce::jlimit(0.0, sourceLength, splitPoint) * exportSR);
+                if (splitKeepBefore) endSample = juce::jmin(endSample, splitSample);
+                else startSample = juce::jmax(startSample, splitSample);
+            }
+            if (startSample >= endSample)
+            {
+                juce::AccessibilityHandler::postAnnouncement("The crop or split points leave no audio to export.", juce::AccessibilityHandler::AnnouncementPriority::high);
+                return;
+            }
+
+            const auto selectedSamples64 = endSample - startSample;
+            if (selectedSamples64 > 0x7fffffff)
+            {
+                juce::AccessibilityHandler::postAnnouncement("The selected audio section is too large to buffer for export.", juce::AccessibilityHandler::AnnouncementPriority::high);
+                return;
+            }
+            const int selectedSamples = (int)selectedSamples64;
+            juce::AudioBuffer<float> exportBuffer(exportChannels, selectedSamples);
+            if (hasMemoryBuffer)
+            {
+                for (int ch = 0; ch < exportChannels; ++ch)
+                    exportBuffer.copyFrom(ch, 0, *sharedAudioBuffer, ch, (int)startSample, selectedSamples);
+            }
+            else if (!sourceReader->read(&exportBuffer, 0, selectedSamples, startSample, true, true))
+            {
+                juce::AccessibilityHandler::postAnnouncement("Could not read the selected audio section for export.", juce::AccessibilityHandler::AnnouncementPriority::high);
+                return;
+            }
+
             std::unique_ptr<juce::FileOutputStream> fileStream(outputFile.createOutputStream());
             if (fileStream == nullptr || !fileStream->openedOk()) return;
             juce::WavAudioFormat wavFormat;
-            std::unique_ptr<juce::AudioFormatWriter> writer(wavFormat.createWriterFor(fileStream.release(), fileSampleRate, (unsigned int)fileNumChannels, 16, {}, 0));
+            std::unique_ptr<juce::AudioFormatWriter> writer(wavFormat.createWriterFor(fileStream.release(), exportSR, (unsigned int)exportChannels, 16, {}, 0));
             if (writer == nullptr) return;
 
-            const double exportSR = (fileSampleRate > 0.0) ? fileSampleRate : currentSampleRate;
             juce::IIRFilter exportLow[2], exportHigh[2];
             auto lowCoeffs = juce::IIRCoefficients::makeLowShelf(exportSR, lowShelfFreq, 0.7, 0.25f);
             auto highCoeffs = juce::IIRCoefficients::makeHighShelf(exportSR, highShelfFreq, 0.7, 0.25f);
@@ -94,106 +155,45 @@ void MainComponent::exportModifiedFile()
                 exportHigh[ch].setCoefficients(highCoeffs);
             }
 
-            if (hasMemoryBuffer)
+            exportBuffer.applyGain(gain);
+            for (int ch = 0; ch < exportBuffer.getNumChannels() && ch < 2; ++ch)
             {
-                juce::AudioBuffer<float> copy(*sharedAudioBuffer);
-                copy.applyGain(gain);
-                double totalLength = (double)copy.getNumSamples() / fileSampleRate;
-                for (int ch = 0; ch < copy.getNumChannels() && ch < 2; ++ch)
+                float* data = exportBuffer.getWritePointer(ch);
+                if (lowPassEnabled) exportLow[ch].processSamples(data, selectedSamples);
+                if (highPassEnabled) exportHigh[ch].processSamples(data, selectedSamples);
+                if (eqEnabled)
+                    for (int b = 0; b < kNumEQBands; ++b)
+                        if (eqBands[b].enabled) exportEQ[b][ch].processSamples(data, selectedSamples);
+                if (fadeInEnabled || fadeOutEnabled || midFadeEnabled)
                 {
-                    float* data = copy.getWritePointer(ch);
-                    if (lowPassEnabled) exportLow[ch].processSamples(data, copy.getNumSamples());
-                    if (highPassEnabled) exportHigh[ch].processSamples(data, copy.getNumSamples());
-                    if (eqEnabled)
-                        for (int b = 0; b < kNumEQBands; ++b)
-                            if (eqBands[b].enabled) exportEQ[b][ch].processSamples(data, copy.getNumSamples());
-                    if (fadeInEnabled || fadeOutEnabled)
+                    for (int s = 0; s < selectedSamples; ++s)
                     {
-                        for (int s = 0; s < copy.getNumSamples(); ++s)
+                        const double pos = (double)(startSample + s) / exportSR;
+                        float fadeGain = 1.0f;
+                        if (fadeInEnabled && fadeInDuration > 0.0)
+                            fadeGain *= juce::jlimit(0.0f, 1.0f, (float)(pos / fadeInDuration));
+                        if (fadeOutEnabled && fadeOutDuration > 0.0)
+                            fadeGain *= juce::jlimit(0.0f, 1.0f, (float)((sourceLength - pos) / fadeOutDuration));
+                        if (midFadeEnabled && midFadeDuration > 0.0)
                         {
-                            double pos = (double)s / fileSampleRate;
-                            float  fadeGain = 1.0f;
-                            if (fadeInEnabled && fadeInDuration > 0.0)
-                                fadeGain *= juce::jlimit(0.0f, 1.0f, (float)(pos / fadeInDuration));
-                            if (fadeOutEnabled && fadeOutDuration > 0.0)
-                                fadeGain *= juce::jlimit(0.0f, 1.0f, (float)((totalLength - pos) / fadeOutDuration));
-                            if (midFadeEnabled && midFadeDuration > 0.0)
+                            const double halfDip = midFadeDuration * 0.5;
+                            const double dipStart = midFadeCenter - halfDip;
+                            const double dipEnd = midFadeCenter + halfDip;
+                            if (pos >= dipStart && pos < midFadeCenter)
                             {
-                                double halfDip = midFadeDuration * 0.5;
-                                double dipStart = midFadeCenter - halfDip;
-                                double dipEnd = midFadeCenter + halfDip;
-                                if (pos >= dipStart && pos < midFadeCenter)
-                                {
-                                    double t = (midFadeCenter - pos) / halfDip;
-                                    fadeGain *= (float)(0.5 * (1.0 - std::cos(juce::MathConstants<double>::pi * t)));
-                                }
-                                else if (pos >= midFadeCenter && pos <= dipEnd)
-                                {
-                                    double t = (pos - midFadeCenter) / halfDip;
-                                    fadeGain *= (float)(0.5 * (1.0 - std::cos(juce::MathConstants<double>::pi * t)));
-                                }
+                                const double t = (midFadeCenter - pos) / halfDip;
+                                fadeGain *= (float)(0.5 * (1.0 - std::cos(juce::MathConstants<double>::pi * t)));
                             }
-                            data[s] *= fadeGain;
-                        }
-                    }
-                }
-                writer->writeFromAudioSampleBuffer(copy, 0, copy.getNumSamples());
-            }
-            else
-            {
-                std::unique_ptr<juce::AudioFormatReader> reader(formatManager.createReaderFor(currentFile));
-                if (reader == nullptr) return;
-                double totalLength = (double)reader->lengthInSamples / exportSR;
-                const int bufferSize = 32768;
-                juce::AudioBuffer<float> buffer(fileNumChannels, bufferSize);
-                auto        totalSamples = reader->lengthInSamples;
-                juce::int64 processed = 0;
-                while (processed < totalSamples)
-                {
-                    int thisBlock = (int)juce::jmin((juce::int64)bufferSize, totalSamples - processed);
-                    if (!reader->read(&buffer, 0, thisBlock, processed, true, true)) break;
-                    buffer.applyGain(0, thisBlock, gain);
-                    for (int ch = 0; ch < buffer.getNumChannels() && ch < 2; ++ch)
-                    {
-                        float* data = buffer.getWritePointer(ch);
-                        if (lowPassEnabled) exportLow[ch].processSamples(data, thisBlock);
-                        if (highPassEnabled) exportHigh[ch].processSamples(data, thisBlock);
-                        if (eqEnabled)
-                            for (int b = 0; b < kNumEQBands; ++b)
-                                if (eqBands[b].enabled) exportEQ[b][ch].processSamples(data, thisBlock);
-                        if (fadeInEnabled || fadeOutEnabled)
-                        {
-                            for (int s = 0; s < thisBlock; ++s)
+                            else if (pos >= midFadeCenter && pos <= dipEnd)
                             {
-                                double pos = (double)(processed + s) / exportSR;
-                                float  fadeGain = 1.0f;
-                                if (fadeInEnabled && fadeInDuration > 0.0)
-                                    fadeGain *= juce::jlimit(0.0f, 1.0f, (float)(pos / fadeInDuration));
-                                if (fadeOutEnabled && fadeOutDuration > 0.0)
-                                    fadeGain *= juce::jlimit(0.0f, 1.0f, (float)((totalLength - pos) / fadeOutDuration));
-                                if (midFadeEnabled && midFadeDuration > 0.0)
-                                {
-                                    double halfDip = midFadeDuration * 0.5;
-                                    double dipStart = midFadeCenter - halfDip;
-                                    double dipEnd = midFadeCenter + halfDip;
-                                    if (pos >= dipStart && pos < midFadeCenter)
-                                    {
-                                        double t = (midFadeCenter - pos) / halfDip;
-                                        fadeGain *= (float)(0.5 * (1.0 - std::cos(juce::MathConstants<double>::pi * t)));
-                                    }
-                                    else if (pos >= midFadeCenter && pos <= dipEnd)
-                                    {
-                                        double t = (pos - midFadeCenter) / halfDip;
-                                        fadeGain *= (float)(0.5 * (1.0 - std::cos(juce::MathConstants<double>::pi * t)));
-                                    }
-                                }
-                                data[s] *= fadeGain;
+                                const double t = (pos - midFadeCenter) / halfDip;
+                                fadeGain *= (float)(0.5 * (1.0 - std::cos(juce::MathConstants<double>::pi * t)));
                             }
                         }
+                        data[s] *= fadeGain;
                     }
-                    writer->writeFromAudioSampleBuffer(buffer, 0, thisBlock);
-                    processed += thisBlock;
                 }
             }
+            writer->writeFromAudioSampleBuffer(exportBuffer, 0, selectedSamples);
         });
 }

@@ -36,7 +36,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int menuIndex, const juce::String
         menu.addItem(15, "Scrub Back 10s           Ctrl+<--", hasAudio);
         menu.addItem(16, "Scrub Forward 10s        Ctrl+-->", hasAudio);
         menu.addSeparator();
-        menu.addItem(17, "Announce Current Time            T", hasAudio);
+        menu.addItem(17, "Announce Current Time", hasAudio);
     }
     else if (menuIndex == 2) // Edit
     {
@@ -74,6 +74,11 @@ juce::PopupMenu MainComponent::getMenuForIndex(int menuIndex, const juce::String
         }
         menu.addItem(8, "Apply Crop               Shift+C", cropStart >= 0.0 && cropEnd >= 0.0);
         menu.addSeparator();
+        menu.addItem(42, splitPoint >= 0.0
+            ? "Set Split Point (now " + formatTime(splitPoint) + ")   T"
+            : "Set Split Point...             T", hasAudio);
+        menu.addItem(43, "Cycle File Split: Off / Keep Before / Keep After   Ctrl+T", hasAudio, splitEnabled);
+        menu.addSeparator();
         // History
         menu.addItem(9, "Undo                        Ctrl+Z", !undoStack.empty());
         menu.addItem(10, "Redo                        Ctrl+Y", !redoStack.empty());
@@ -92,7 +97,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int menuIndex, const juce::String
         menu.addSubMenu("Menu Shortcuts", menuShortcuts);
         juce::PopupMenu playbackShortcuts;
         playbackShortcuts.addItem(210, "Play or Pause: Space");
-        playbackShortcuts.addItem(211, "Announce current time: T");
+        playbackShortcuts.addItem(211, "Announce current time: Playback menu");
         playbackShortcuts.addItem(212, "Move playhead by 2 seconds: Left or Right Arrow");
         playbackShortcuts.addItem(213, "Move playhead by 10 seconds: Ctrl + Left or Right Arrow");
         playbackShortcuts.addItem(214, "Jump to percentage of track: Number keys 1 to 9");
@@ -100,7 +105,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int menuIndex, const juce::String
         playbackShortcuts.addItem(216, "Move playhead to end: Ctrl+End");
         menu.addSubMenu("Playback Controls", playbackShortcuts);
         juce::PopupMenu effectsShortcuts;
-        effectsShortcuts.addItem(220, "Announce Effects Status: S");
+        effectsShortcuts.addItem(220, "Announce Effects Status: Y");
         effectsShortcuts.addItem(221, "Toggle Gain Edit Mode: G");
         effectsShortcuts.addItem(222, "Adjust Gain: Up / Down Arrow");
         effectsShortcuts.addItem(223, "Toggle Low Shelf: L");
@@ -125,6 +130,8 @@ juce::PopupMenu MainComponent::getMenuForIndex(int menuIndex, const juce::String
         effectsShortcuts.addItem(242, "Adjust EQ Band Gain: Up / Down Arrow");
         effectsShortcuts.addItem(243, "Undo: Ctrl+Z");
         effectsShortcuts.addItem(244, "Redo: Ctrl+Y");
+        effectsShortcuts.addItem(245, "Set File Split Point: T");
+        effectsShortcuts.addItem(246, "Cycle File Split: Off / Keep Before / Keep After: Ctrl+T");
         menu.addSubMenu("Effects and Shortcuts", effectsShortcuts);
         menu.addSeparator();
         juce::PopupMenu historyMenu;
@@ -350,6 +357,9 @@ void MainComponent::menuItemSelected(int menuItemID, int)
         repaint(); break;
     }
 
+    case 42: setSplitPoint(); break;
+    case 43: cycleSplitMode(); break;
+
     // ── Edit: Crop ────────────────────────────────────────────────────────
     case 6: openCropDialog(true);  break;
     case 7: openCropDialog(false); break;
@@ -366,7 +376,7 @@ void MainComponent::menuItemSelected(int menuItemID, int)
             juce::AccessibilityHandler::AnnouncementPriority::high);
         break;
 
-        // All Help reference items (201-244) and effect history (250, 300+) are read-only
+        // All Help reference items (201-246) and effect history (250, 300+) are read-only
     default: break;
     }
 }

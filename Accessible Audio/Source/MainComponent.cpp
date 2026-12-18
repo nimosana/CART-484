@@ -74,12 +74,15 @@ MainComponent::MainComponent()
 					juce::AccessibilityHandler::postAnnouncement(cropEnabled ? "Cropping enabled." : "Cropping disabled.", juce::AccessibilityHandler::AnnouncementPriority::high);
 					repaint();
 					break;
-				case 7: if (eqEnabled) eqEditMode = false; toggleEq(); break;
+				case 7: toggleSplitEffect(); break;
+				case 8: if (eqEnabled) eqEditMode = false; toggleEq(); break;
 				}
 				gamepad.bump();
 				break;
 
 			case SDL_CONTROLLER_BUTTON_X: // Square: enter/leave selected effect edit mode
+				if (selectedControllerEffect != 7)
+					splitEditMode = false;
 				switch (selectedControllerEffect)
 				{
 				case 0: toggleGainEditMode(); break;
@@ -88,7 +91,8 @@ MainComponent::MainComponent()
 				case 3: toggleFadeOutEdit(); break;
 				case 4: toggleLowShelfEdit(); break;
 				case 5: toggleHighShelfEdit(); break;
-				case 7: toggleEqEdit(); break;
+				case 7: toggleSplitEdit(); break;
+				case 8: toggleEqEdit(); break;
 				}
 				gamepad.bump();
 				break;
@@ -100,11 +104,13 @@ MainComponent::MainComponent()
 			{
 				if (gamepad.isL2Pressed() && gamepad.isR2Pressed())
 				{
-					selectedControllerEffect = (selectedControllerEffect + 7) % 8;
-					static const char* names[] = { "Gain", "Mid-fade", "Fade in", "Fade out", "Low shelf", "High shelf", "Cropping", "EQ" };
+					selectedControllerEffect = (selectedControllerEffect + 8) % 9;
+					static const char* names[] = { "Gain", "Mid-fade", "Fade in", "Fade out", "Low shelf", "High shelf", "Cropping", "File split", "EQ" };
 					juce::AccessibilityHandler::postAnnouncement("Selected " + juce::String(names[selectedControllerEffect]), juce::AccessibilityHandler::AnnouncementPriority::high);
 					gamepad.playMorseNumber(selectedControllerEffect + 1);
 				}
+				else if (selectedControllerEffect == 7 && splitEditMode)
+					setSplitPoint();
 				else if (eqEditMode)
 				{
 					if (gamepad.isL2Pressed() || gamepad.isR2Pressed())
@@ -144,11 +150,13 @@ MainComponent::MainComponent()
 			{
 				if (gamepad.isL2Pressed() && gamepad.isR2Pressed())
 				{
-					selectedControllerEffect = (selectedControllerEffect + 1) % 8;
-					static const char* names[] = { "Gain", "Mid-fade", "Fade in", "Fade out", "Low shelf", "High shelf", "Cropping", "EQ" };
+					selectedControllerEffect = (selectedControllerEffect + 1) % 9;
+					static const char* names[] = { "Gain", "Mid-fade", "Fade in", "Fade out", "Low shelf", "High shelf", "Cropping", "File split", "EQ" };
 					juce::AccessibilityHandler::postAnnouncement("Selected " + juce::String(names[selectedControllerEffect]), juce::AccessibilityHandler::AnnouncementPriority::high);
 					gamepad.playMorseNumber(selectedControllerEffect + 1);
 				}
+				else if (selectedControllerEffect == 7 && splitEditMode)
+					setSplitPoint();
 				else if (eqEditMode)
 				{
 					adjustSelectedEQGain(-1.0 * stepScale);
@@ -186,7 +194,11 @@ MainComponent::MainComponent()
 
 			case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
 			{
-				if (eqEditMode)
+				if (selectedControllerEffect == 7 && splitEditMode)
+				{
+					setSplitKeepBefore(true);
+				}
+				else if (eqEditMode)
 				{
 					selectEQBand(-1);
 				}
@@ -221,7 +233,11 @@ MainComponent::MainComponent()
 
 			case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
 			{
-				if (eqEditMode)
+				if (selectedControllerEffect == 7 && splitEditMode)
+				{
+					setSplitKeepBefore(false);
+				}
+				else if (eqEditMode)
 				{
 					selectEQBand(1);
 				}
@@ -375,7 +391,7 @@ void MainComponent::paint(juce::Graphics& g)
 	bounds.removeFromTop(30); // Match menu bar height
 
 	// 🔒 Early exit
-	if (bounds.getWidth() < 340 || bounds.getHeight() < 580)
+	if (bounds.getWidth() < 460 || bounds.getHeight() < 580)
 	{
 		g.setColour(juce::Colours::white.withAlpha(0.5f));
 		g.drawText("Resize window to view UI", getLocalBounds(), juce::Justification::centred);
@@ -613,8 +629,13 @@ void MainComponent::paint(juce::Graphics& g)
 
 	bounds.removeFromTop(14);
 
-	// ── Crop Section ────────────────────────────────────────────────────────
-	auto cropBounds = bounds.removeFromTop(70);
+	// ── Crop and File Split Sections ────────────────────────────────────────
+	auto editRangeRow = bounds.removeFromTop(70);
+	const int rangeCardGap = 12;
+	const int rangeCardWidth = (editRangeRow.getWidth() - rangeCardGap) / 2;
+	auto cropBounds = editRangeRow.removeFromLeft(rangeCardWidth);
+	editRangeRow.removeFromLeft(rangeCardGap);
+	auto splitBounds = editRangeRow;
 	bool hasCropPoints = (cropStart >= 0.0 || cropEnd >= 0.0);
 	g.setColour(juce::Colour(DarkLookAndFeel::bg2));
 	g.fillRoundedRectangle(cropBounds.toFloat(), 6.0f);
@@ -639,11 +660,16 @@ void MainComponent::paint(juce::Graphics& g)
 	g.drawText(cropEnabled ? "Crop ON" : "Crop OFF", cropHeader.getX() + 14, cropHeader.getY() + 4, 90, 20, juce::Justification::centredLeft);
 	g.setFont(juce::Font(13.0f));
 	g.setColour(juce::Colour(DarkLookAndFeel::txt2));
-	g.drawText("In: I/L1  |  Out: O/R1  |  Shift+C: Apply", cropHeader.getX() + 108, cropHeader.getY() + 4, cropHeader.getWidth() - 116, 20, juce::Justification::centredLeft, false);
+	g.drawFittedText("I/O set | Shift+C apply", cropHeader.getX() + 100, cropHeader.getY() + 4, cropHeader.getWidth() - 108, 20, juce::Justification::centredLeft, 1);
 
 	auto cropDetail = cropBounds;
-	juce::String inStr = (cropStart >= 0.0) ? formatTime(cropStart) : "--";
-	juce::String outStr = (cropEnd >= 0.0) ? formatTime(cropEnd) : "--";
+	auto compactTime = [](double seconds)
+	{
+		const int wholeSeconds = (int)seconds;
+		return juce::String::formatted("%d:%02d", wholeSeconds / 60, wholeSeconds % 60);
+	};
+	juce::String inStr = (cropStart >= 0.0) ? compactTime(cropStart) : "--";
+	juce::String outStr = (cropEnd >= 0.0) ? compactTime(cropEnd) : "--";
 
 	g.setFont(juce::Font(13.0f, juce::Font::bold));
 	g.setColour(juce::Colour(DarkLookAndFeel::txt2));
@@ -659,6 +685,47 @@ void MainComponent::paint(juce::Graphics& g)
 	g.setFont(juce::Font(14.0f));
 	g.setColour(cropEnd >= 0.0 ? juce::Colour(DarkLookAndFeel::accentPurple) : juce::Colour(DarkLookAndFeel::txt2));
 	g.drawText(outStr, cropDetail.getX() + halfW + 36, cropDetail.getY() + 6, halfW - 46, 18, juce::Justification::centredLeft);
+
+	const auto splitAccent = juce::Colour(DarkLookAndFeel::accentCyan);
+	g.setColour(juce::Colour(DarkLookAndFeel::bg2));
+	g.fillRoundedRectangle(splitBounds.toFloat(), 6.0f);
+	if (splitEnabled || splitEditMode)
+	{
+		g.setColour(splitAccent.withAlpha(0.12f));
+		g.fillRoundedRectangle(splitBounds.toFloat(), 6.0f);
+		g.setColour(splitAccent.withAlpha(0.60f));
+		g.drawRoundedRectangle(splitBounds.toFloat(), 6.0f, 1.5f);
+	}
+	else
+	{
+		g.setColour(juce::Colour(DarkLookAndFeel::line1));
+		g.drawRoundedRectangle(splitBounds.toFloat(), 6.0f, 1.0f);
+	}
+
+	auto splitHeader = splitBounds.removeFromTop(28);
+	g.setColour(juce::Colour(DarkLookAndFeel::line1));
+	g.drawHorizontalLine(splitHeader.getBottom(), (float)splitBounds.getX() + 6, (float)splitBounds.getRight() - 6);
+	g.setFont(juce::Font(16.0f, juce::Font::bold));
+	g.setColour(splitEnabled ? splitAccent : juce::Colour(DarkLookAndFeel::txt2));
+	g.drawText(splitEnabled ? "File Split ON" : "File Split OFF", splitHeader.getX() + 12, splitHeader.getY() + 4, 125, 20, juce::Justification::centredLeft);
+	g.setFont(juce::Font(12.0f));
+	g.setColour(juce::Colour(DarkLookAndFeel::txt2));
+
+	const int splitDetailY = splitBounds.getY() + 5;
+	g.setFont(juce::Font(13.0f, juce::Font::bold));
+	g.setColour(juce::Colour(DarkLookAndFeel::txt2));
+	g.drawText("POINT", splitBounds.getX() + 12, splitDetailY, 48, 18, juce::Justification::centredLeft);
+	g.setFont(juce::Font(14.0f));
+	g.setColour(splitPoint >= 0.0 ? splitAccent : juce::Colour(DarkLookAndFeel::txt2));
+	juce::String splitTime = splitPoint >= 0.0 ? compactTime(splitPoint) : "--";
+	g.drawFittedText(splitTime, splitBounds.getX() + 60, splitDetailY, splitBounds.getWidth() - 72, 18, juce::Justification::centredLeft, 1);
+
+	g.setFont(juce::Font(13.0f, juce::Font::bold));
+	g.setColour(juce::Colour(DarkLookAndFeel::txt2));
+	g.drawText("KEEP", splitBounds.getX() + 12, splitDetailY + 21, 48, 18, juce::Justification::centredLeft);
+	g.setFont(juce::Font(14.0f));
+	g.setColour(splitEnabled ? splitAccent : juce::Colour(DarkLookAndFeel::txt1));
+	g.drawText(splitKeepBefore ? "Before split point" : "After split point", splitBounds.getX() + 60, splitDetailY + 21, splitBounds.getWidth() - 72, 18, juce::Justification::centredLeft, false);
 
 	bounds.removeFromTop(14);
 

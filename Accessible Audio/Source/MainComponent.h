@@ -70,6 +70,11 @@ public:
 	void setCropStart();
 	void setCropEnd();
 	void applyCrop();
+	void setSplitPoint();
+	void cycleSplitMode();
+	void toggleSplitEffect();
+	void setSplitKeepBefore(bool keepBefore);
+	void toggleSplitEdit();
 
 	// EQ editing
 	void selectEQBand(int direction);
@@ -139,6 +144,10 @@ private:
 	double cropStart = -1.0;
 	double cropEnd = -1.0;
 	bool cropEnabled = true;
+	double splitPoint = -1.0;
+	bool splitEnabled = false;
+	bool splitKeepBefore = true;
+	bool splitEditMode = false;
 
 	float gain = 1.0f;
 	float gainStep = 0.1f;
@@ -195,6 +204,8 @@ private:
 		std::shared_ptr<juce::AudioBuffer<float>> sharedBuffer;
 		double fileSampleRate;
 		int fileNumChannels;
+		double splitPoint;
+		bool splitEnabled, splitKeepBefore;
 	};
 
 	static constexpr int maxUndoLevels = 50;
@@ -224,7 +235,7 @@ private:
 	bool eqEnabled = false;
 	bool eqEditMode = false;
 	int eqSelectedBand = 0;
-	int selectedControllerEffect = 0; // Gain, mid-fade, fade in/out, shelves, crop, EQ
+	int selectedControllerEffect = 0; // Gain, mid-fade, fade in/out, shelves, crop, split, EQ
 	float controllerGainLevel = 2.0f;
 
 	juce::Rectangle<int> eqSlidersArea;

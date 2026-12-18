@@ -68,7 +68,8 @@ bool MainComponent::keyPressed(const juce::KeyPress& key, juce::Component*)
 	if (kc == 'g' || kc == 'G' || kc == 'e' || kc == 'E' ||
 		kc == 'q' || kc == 'Q' || kc == 'w' || kc == 'W' ||
 		kc == 'l' || kc == 'L' || kc == 'h' || kc == 'H' ||
-		kc == 'm' || kc == 'M' || kc == 's' || kc == 'S')
+		kc == 'm' || kc == 'M' || kc == 's' || kc == 'S' ||
+		kc == 'y' || kc == 'Y' || kc == 't' || kc == 'T')
 	{
 		isCommand = true;
 	}
@@ -89,12 +90,12 @@ bool MainComponent::keyPressed(const juce::KeyPress& key, juce::Component*)
 			toggleGainEditMode();
 			return true;
 		}
-		else if (c == 't')
+		else if (c == 't' && !ctrlDown && !altDown)
 		{
-			announceCurrentTime();
+			setSplitPoint();
 			return true;
 		}
-		else if (c == 's' && !ctrlDown && !altDown)
+		else if (c == 'y' && !ctrlDown && !altDown)
 		{
 			announceCurrentEffectsStatus();
 			return true;
@@ -179,6 +180,12 @@ bool MainComponent::keyPressed(const juce::KeyPress& key, juce::Component*)
 		if (kc == 's' || kc == 'S')
 		{
 			exportAudioFile();
+			return true;
+		}
+
+		if (kc == 't' || kc == 'T')
+		{
+			cycleSplitMode();
 			return true;
 		}
 

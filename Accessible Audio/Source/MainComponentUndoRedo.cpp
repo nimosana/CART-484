@@ -24,6 +24,9 @@ MainComponent::AppState MainComponent::captureCurrentState()
     s.midFadeDuration = midFadeDuration;
     s.fileSampleRate = fileSampleRate;
     s.fileNumChannels = fileNumChannels;
+    s.splitPoint = splitPoint;
+    s.splitEnabled = splitEnabled;
+    s.splitKeepBefore = splitKeepBefore;
     for (int b = 0; b < kNumEQBands; ++b) {
         s.eqBands[b] = eqBands[b];
     }
@@ -56,6 +59,9 @@ void MainComponent::restoreState(const AppState& s)
     midFadeCenter = s.midFadeCenter;
     midFadeDuration = s.midFadeDuration;
     fileSampleRate = s.fileSampleRate; fileNumChannels = s.fileNumChannels;
+    splitPoint = s.splitPoint;
+    splitEnabled = s.splitEnabled;
+    splitKeepBefore = s.splitKeepBefore;
     for (int b = 0; b < kNumEQBands; ++b) eqBands[b] = s.eqBands[b];
     sharedAudioBuffer = s.sharedBuffer;
 

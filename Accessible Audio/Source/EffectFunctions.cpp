@@ -318,6 +318,82 @@ void MainComponent::setCropEnd()
 
 	repaint();
 }
+
+void MainComponent::setSplitPoint()
+{
+	if (transportSource.getLengthInSeconds() <= 0.0)
+	{
+		juce::AccessibilityHandler::postAnnouncement("No audio file loaded.", juce::AccessibilityHandler::AnnouncementPriority::high);
+		return;
+	}
+
+	saveUndoState("Split point set at " + formatTime(transportSource.getCurrentPosition()));
+	splitPoint = transportSource.getCurrentPosition();
+	logEffect("Split point set at " + formatTime(splitPoint));
+	juce::AccessibilityHandler::postAnnouncement("Split point set at " + formatTime(splitPoint), juce::AccessibilityHandler::AnnouncementPriority::high);
+	repaint();
+}
+
+void MainComponent::cycleSplitMode()
+{
+	saveUndoState("File split mode changed");
+	if (!splitEnabled)
+	{
+		splitEnabled = true;
+		splitKeepBefore = true;
+	}
+	else if (splitKeepBefore)
+		splitKeepBefore = false;
+	else
+		splitEnabled = false;
+
+	const juce::String status = !splitEnabled ? "File split off." :
+		(splitKeepBefore ? "File split on. Export will keep audio before the split point." :
+			"File split on. Export will keep audio after the split point.");
+	logEffect(status);
+	juce::AccessibilityHandler::postAnnouncement(status, juce::AccessibilityHandler::AnnouncementPriority::high);
+	repaint();
+}
+
+void MainComponent::toggleSplitEffect()
+{
+	saveUndoState("File split " + juce::String(splitEnabled ? "off" : "on"));
+	splitEnabled = !splitEnabled;
+	const juce::String status = !splitEnabled ? "File split off." :
+		(splitKeepBefore ? "File split on. Keeping the part before the split point." :
+			"File split on. Keeping the part after the split point.");
+	logEffect(status);
+	juce::AccessibilityHandler::postAnnouncement(status, juce::AccessibilityHandler::AnnouncementPriority::high);
+	repaint();
+}
+
+void MainComponent::setSplitKeepBefore(bool keepBefore)
+{
+	saveUndoState("File split side changed");
+	splitKeepBefore = keepBefore;
+	const juce::String status = keepBefore ? "File split will keep the part before the split point." :
+		"File split will keep the part after the split point.";
+	logEffect(status);
+	juce::AccessibilityHandler::postAnnouncement(status, juce::AccessibilityHandler::AnnouncementPriority::high);
+	repaint();
+}
+
+void MainComponent::toggleSplitEdit()
+{
+	if (!splitEditMode && !splitEnabled)
+	{
+		juce::AccessibilityHandler::postAnnouncement("File split is off. Toggle it on first.", juce::AccessibilityHandler::AnnouncementPriority::high);
+		return;
+	}
+	const bool targetState = !splitEditMode;
+	gainEditMode = fadeInEditMode = fadeOutEditMode = lowFreqEditMode = highFreqEditMode = eqEditMode = midFadeEditMode = false;
+	splitEditMode = targetState;
+	juce::AccessibilityHandler::postAnnouncement(
+		splitEditMode ? "File split edit mode. Press up or down on the controller to set the split point. Left keeps the part before; right keeps the part after." : "File split edit mode off.",
+		juce::AccessibilityHandler::AnnouncementPriority::high);
+	repaint();
+}
+
 void MainComponent::selectEQBand(int direction)
 {
 	if (direction == 0)
