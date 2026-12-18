@@ -32,6 +32,31 @@ MainComponent::MainComponent()
 				gamepad.isL2Pressed() ? 5.0 :
 				gamepad.isR2Pressed() ? 0.2 : 1.0;
 
+			// Keep controller actions that depend on an audio timeline consistent
+			// with keyboard shortcuts when no file is loaded. Opening a file remains
+			// available from the controller's Back button.
+			switch (b)
+			{
+			case SDL_CONTROLLER_BUTTON_A:
+			case SDL_CONTROLLER_BUTTON_Y:
+			case SDL_CONTROLLER_BUTTON_X:
+			case SDL_CONTROLLER_BUTTON_DPAD_UP:
+			case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
+			case SDL_CONTROLLER_BUTTON_DPAD_LEFT:
+			case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:
+			case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:
+			case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:
+			case SDL_CONTROLLER_BUTTON_LEFTSTICK:
+			case SDL_CONTROLLER_BUTTON_RIGHTSTICK:
+			case SDL_CONTROLLER_BUTTON_START:
+			case SDL_CONTROLLER_BUTTON_GUIDE:
+				if (checkIfOpenFile(true, false))
+					return;
+				break;
+			default:
+				break;
+			}
+
 			switch (b)
 			{
 				// ---- Face buttons ----
